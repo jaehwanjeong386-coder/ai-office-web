@@ -603,7 +603,7 @@
 
     var payload = state.mode === 'meeting'
       ? { message: text, meeting_turns: state.turns }
-      : { message: text, source: 'web', meeting_turns: 1 };
+      : { message: text, source: 'pickle', meeting_turns: 1 };  // 1회 질문도 피클AI가 먼저 답한다
 
     state.roomBusy = true;
     $('roomSend').disabled = true;
@@ -628,9 +628,10 @@
   /* ------------------------------------------------------------------ */
 
   function turnOrder(turns) {
+    // 1턴은 피클AI, 2턴은 메타 뮤즈 … 로 번갈아 간다.
     var names = [];
     for (var index = 1; index <= turns; index += 1) {
-      names.push(index % 2 === 1 ? MUSE : PICKLE);
+      names.push(index % 2 === 1 ? PICKLE : MUSE);
     }
     return names.join(' → ');
   }
@@ -648,11 +649,11 @@
     var input = $('roomInput');
     var hint = $('composeHint');
     if (meeting) {
-      input.placeholder = state.turns + '턴 회의 안건을 적어 주세요. 뮤즈와 피클AI가 번갈아 답해요.';
+      input.placeholder = state.turns + '턴 회의 안건을 적어 주세요. 피클AI부터 번갈아 답해요.';
       hint.textContent = state.turns + '턴 회의 · ' + turnOrder(state.turns);
     } else {
-      input.placeholder = '질문을 적어 보내세요. 메타 뮤즈가 한 번 답해요.';
-      hint.textContent = '한 번 묻고 한 번 답해요.';
+      input.placeholder = '질문을 적어 보내세요. 피클AI가 먼저 한 번 답해요.';
+      hint.textContent = '피클AI가 한 번 답해요.';
     }
     try {
       sessionStorage.setItem(KEYS.mode, state.mode);
