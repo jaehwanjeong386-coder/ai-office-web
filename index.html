@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#111111" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="AI 비서실" />
+  <title>🤖 AI 비서실 · 피클 + 메타 뮤즈</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 1) 설정이 비어 있을 때 -->
+  <section id="setup" class="screen center hidden" aria-live="polite">
+    <div class="card">
+      <h1>⚙️ 설정이 아직 비어 있어요</h1>
+      <p class="muted">아래 두 값을 <code>config.js</code> 에 넣으면 대시보드가 열립니다. 비밀값은 이 화면에 두지 않습니다.</p>
+      <ol class="setup-list">
+        <li><b>GOOGLE_CLIENT_ID</b> — Google Cloud OAuth 웹 클라이언트 ID</li>
+        <li><b>RELAY_URL</b> — Render 에 올린 릴레이 주소 (예: <code>https://ai-office-relay.onrender.com</code>)</li>
+      </ol>
+      <p class="muted small">렌더 쪽 환경변수에도 같은 클라이언트 ID 와 <code>ALLOWED_EMAILS</code>, <code>RELAY_SHARED_KEY</code> 가 필요합니다.</p>
+    </div>
+  </section>
+
+  <!-- 2) 로그인 게이트 -->
+  <section id="gate" class="screen center hidden" aria-live="polite">
+    <div class="card gate-card">
+      <div class="gate-mark">🤖</div>
+      <h1>AI 비서실</h1>
+      <p class="muted">피클 + 메타 뮤즈 · 4·6·8턴 자동 회의</p>
+      <div id="googleButton" class="google-slot"></div>
+      <p id="gateError" class="error hidden" role="alert"></p>
+      <p class="muted small">허용된 Google 계정만 들어올 수 있습니다. 로그인 정보는 이 탭이 닫히면 사라집니다.</p>
+    </div>
+  </section>
+
+  <!-- 3) 본 화면 -->
+  <div id="app" class="app hidden">
+    <header class="topbar">
+      <div class="topbar-row">
+        <div class="brand">🤖 <b>AI 비서실</b></div>
+        <div class="who">
+          <span id="accountEmail" class="email"></span>
+          <button id="logout" class="ghost small-btn" type="button">로그아웃</button>
+        </div>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button id="tabBtnOffice" class="tab active" role="tab" aria-selected="true" type="button">비서실 지시</button>
+        <button id="tabBtnRoom" class="tab" role="tab" aria-selected="false" type="button">에이전트 채팅방</button>
+      </nav>
+    </header>
+
+    <main class="main">
+      <!-- 비서실 지시 -->
+      <section id="paneOffice" class="pane" role="tabpanel">
+        <div class="pane-status">
+          <span id="officeStatus" class="status">불러오는 중…</span>
+          <span class="status-hint">25초마다 새 답변을 확인해요</span>
+        </div>
+        <div id="officeThread" class="thread"></div>
+        <div class="compose">
+          <div class="compose-row">
+            <label class="target-label" for="target">대상</label>
+            <select id="target" class="target">
+              <option value="muse">메타 뮤즈</option>
+              <option value="pickle">피클AI</option>
+            </select>
+          </div>
+          <div class="input-row">
+            <textarea id="officeInput" rows="2" placeholder="지시나 질문을 적어 주세요. 한 번 묻고 한 번 답해요."></textarea>
+            <button id="officeSend" class="send" type="button">보내기</button>
+          </div>
+          <p class="hint">1회 질문 · 답변이 화면에 뜨면 자동으로 확인 처리돼요.</p>
+        </div>
+      </section>
+
+      <!-- 에이전트 채팅방 -->
+      <section id="paneRoom" class="pane hidden" role="tabpanel">
+        <div class="pane-status room-status">
+          <span id="roomStatus" class="status">불러오는 중…</span>
+          <button id="tidy" class="ghost small-btn" type="button">정리</button>
+        </div>
+        <div id="feed" class="thread feed"></div>
+        <div class="compose">
+          <div class="mode-row">
+            <div class="modes" role="group" aria-label="보내기 방식">
+              <button id="modeOnce" class="mode active" type="button">💬 1회 질문</button>
+              <button id="modeMeeting" class="mode" type="button">🤝 자동 회의</button>
+            </div>
+            <div id="turnPills" class="pills hidden" role="group" aria-label="회의 턴 수">
+              <button class="pill active" data-turns="4" type="button">4턴</button>
+              <button class="pill" data-turns="6" type="button">6턴</button>
+              <button class="pill" data-turns="8" type="button">8턴</button>
+            </div>
+          </div>
+          <div class="input-row">
+            <textarea id="roomInput" rows="2" placeholder="질문을 적어 보내세요. 메타 뮤즈가 한 번 답해요."></textarea>
+            <button id="roomSend" class="send" type="button">보내기</button>
+          </div>
+          <p id="composeHint" class="hint">한 번 묻고 한 번 답해요.</p>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
