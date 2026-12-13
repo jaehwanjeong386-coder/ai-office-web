@@ -6,6 +6,8 @@
   --pickle-ink: #0f3b2e;
   --muse: #e9e3fb;
   --muse-ink: #2c1f55;
+  --cue: #cdf3e9;
+  --cue-ink: #07483a;
   --bg: #f4f4f6;
   --surface: #ffffff;
   --ink: #17181c;
@@ -180,6 +182,7 @@ code {
 .row.me { align-items: flex-end; }
 .row.muse { align-items: flex-start; }
 .row.pickle { align-items: flex-start; }
+.row.cue { align-items: flex-start; }
 
 .who-line {
   font-size: 11.5px;
@@ -211,6 +214,17 @@ code {
   color: var(--pickle-ink);
   border-bottom-left-radius: 6px;
 }
+.cue .bubble {
+  background: var(--cue);
+  color: var(--cue-ink);
+  border-bottom-left-radius: 6px;
+  border-left: 3px solid #17a589;
+}
+
+/* Cue(에메랄드·청록 계열) 발신자 이름은 색으로도 구분한다 */
+.row.cue .who-line { color: #0f766e; font-weight: 700; }
+.row.pickle .who-line { color: #0e7a5f; }
+.row.muse .who-line { color: #5b46a8; }
 
 .meta-line {
   display: flex;

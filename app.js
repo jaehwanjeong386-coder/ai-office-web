@@ -12,11 +12,23 @@
     session: 'aiOffice.session',
     mode: 'aiOffice.mode',
     turns: 'aiOffice.turns',
+    participants: 'aiOffice.participants',
+    directTarget: 'aiOffice.target',
+    roomTarget: 'aiOffice.roomTarget',
     tidy: 'aiOffice.tidy'
   };
 
   var MUSE = '메타 뮤즈';
   var PICKLE = '피클AI';
+  var CUE = 'Cue';
+
+  // 회의 참여자 조합 — 순서가 곧 턴 순서다.
+  var PARTICIPANT_SETS = {
+    'pickle,agent-room': ['pickle', 'agent-room'],
+    'pickle,cue': ['pickle', 'cue'],
+    'pickle,agent-room,cue': ['pickle', 'agent-room', 'cue']
+  };
+  var DEFAULT_PARTICIPANTS = 'pickle,agent-room';
 
   var OFFICE_POLL_MS = 25000; // 비서실 지시: 25초
   var ROOM_POLL_MS = 28000;   // 에이전트 채팅방: 28초
@@ -27,7 +39,10 @@
     tab: 'office',
     mode: 'once',
     turns: 4,
+    participants: DEFAULT_PARTICIPANTS,
     tidy: false,
+    officeTarget: 'pickle',
+    roomTarget: 'pickle',
     officeItems: [],
     roomItems: [],
     acked: Object.create(null),
@@ -69,7 +84,20 @@
   }
 
   function targetName(source) {
-    return source === 'pickle' ? PICKLE : MUSE;
+    if (source === 'pickle') return PICKLE;
+    if (source === 'cue') return CUE;
+    return MUSE;
+  }
+
+  // 말풍선 클래스 · 뱃지용 — 모르는 source 는 뮤즈로 본다(기존 동작).
+  function authorOf(source) {
+    if (source === 'pickle') return 'pickle';
+    if (source === 'cue') return 'cue';
+    return 'muse';
+  }
+
+  function participantList() {
+    return PARTICIPANT_SETS[state.participants] || PARTICIPANT_SETS[DEFAULT_PARTICIPANTS];
   }
 
   function fmtTime(iso) {
@@ -309,10 +337,26 @@
     state.mode = sessionStorage.getItem(KEYS.mode) === 'meeting' ? 'meeting' : 'once';
     var savedTurns = parseInt(sessionStorage.getItem(KEYS.turns) || '4', 10);
     state.turns = [4, 6, 8].indexOf(savedTurns) >= 0 ? savedTurns : 4;
+    var savedParticipants = sessionStorage.getItem(KEYS.participants) || DEFAULT_PARTICIPANTS;
+    state.participants = PARTICIPANT_SETS[savedParticipants] ? savedParticipants : DEFAULT_PARTICIPANTS;
+    state.officeTarget = validTarget(sessionStorage.getItem(KEYS.directTarget)) || 'pickle';
+    state.roomTarget = validTarget(sessionStorage.getItem(KEYS.roomTarget)) || 'pickle';
     state.tidy = sessionStorage.getItem(KEYS.tidy) === '1';
 
+    applyTargets();
     applyMode();
     switchTab(state.tab, true);
+  }
+
+  // 1회 질문 대상 — 피클AI · 메타 뮤즈(web) · Cue
+  function validTarget(value) {
+    return value === 'pickle' || value === 'web' || value === 'cue' ? value : '';
+  }
+
+  function applyTargets() {
+    $('target').value = state.officeTarget;
+    $('roomTarget').value = state.roomTarget;
+    $('participants').value = state.participants;
   }
 
   function stopTimers() {
@@ -394,7 +438,7 @@
     items.forEach(function (item) {
       thread.appendChild(bubbleRow('me', item.message ? stripHeader(item.message) : '', '', item.created_at, false));
       if (item.status === 'done' && item.reply) {
-        thread.appendChild(bubbleRow(item.source === 'pickle' ? 'pickle' : 'muse', item.reply, '', item.replied_at, false));
+        thread.appendChild(bubbleRow(authorOf(item.source), item.reply, '', item.replied_at, false));
       } else if (item.status === 'pending') {
         var typing = document.createElement('p');
         typing.className = 'typing';
@@ -415,7 +459,7 @@
     var input = $('officeInput');
     var text = input.value.trim();
     if (!text) { input.focus(); return; }
-    var target = $('target').value === 'pickle' ? 'pickle' : 'web';
+    var target = validTarget($('target').value) || 'pickle';
 
     state.officeBusy = true;
     $('officeSend').disabled = true;
@@ -426,7 +470,9 @@
       });
       input.value = '';
       autoGrow(input);
-      toast(target === 'pickle' ? '피클AI에게 보냈어요. 5분 안에 확인해요.' : '메타 뮤즈에게 보냈어요.');
+      toast(target === 'pickle'
+        ? '피클AI에게 보냈어요. 5분 안에 확인해요.'
+        : (target === 'cue' ? 'Cue에게 보냈어요. Cue가 붙어 있으면 바로 읽어요.' : '메타 뮤즈에게 보냈어요.'));
       await syncOffice();
     } catch (error) {
       if (error.status !== 401) toast(error.message);
@@ -486,7 +532,7 @@
         out.push({
           kind: 'bubble',
           key: item.id + '-a',
-          author: item.source === 'pickle' ? 'pickle' : 'muse',
+          author: authorOf(item.source),
           text: item.reply,
           chip: isMeeting ? '회의 ' + turn + '/' + max : '',
           at: item.replied_at,
@@ -558,7 +604,7 @@
 
     var who = document.createElement('div');
     who.className = 'who-line';
-    who.textContent = author === 'me' ? '나' : (author === 'pickle' ? PICKLE : MUSE);
+    who.textContent = author === 'me' ? '나' : targetName(author);
     row.appendChild(who);
 
     var bubble = document.createElement('div');
@@ -601,19 +647,37 @@
     var text = input.value.trim();
     if (!text) { input.focus(); return; }
 
-    var payload = state.mode === 'meeting'
-      ? { message: text, meeting_turns: state.turns }
-      : { message: text, source: 'pickle', meeting_turns: 1 };  // 1회 질문도 피클AI가 먼저 답한다
+    var meeting = state.mode === 'meeting';
+    var participants = participantList();
+    var visible = participants.map(targetName).join('·');
 
     state.roomBusy = true;
     $('roomSend').disabled = true;
     try {
-      await api('/api/muse-chat/send', { method: 'POST', body: JSON.stringify(payload) });
+      if (meeting) {
+        var body = { message: text, meeting_turns: state.turns };
+        if (state.participants !== DEFAULT_PARTICIPANTS) body.participants = participants;
+        try {
+          await api('/api/muse-chat/meeting', { method: 'POST', body: JSON.stringify(body) });
+        } catch (error) {
+          // 예전 릴레이(meeting 경로 없음)만: /send 로 대신 시작한다.
+          if (error.status !== 404 && error.status !== 405) throw error;
+          await api('/api/muse-chat/send', {
+            method: 'POST',
+            body: JSON.stringify({ message: text, source: participants[0], meeting_turns: state.turns })
+          });
+        }
+      } else {
+        await api('/api/muse-chat/send', {
+          method: 'POST',
+          body: JSON.stringify({ message: text, source: state.roomTarget, meeting_turns: 1 })
+        });
+      }
       input.value = '';
       autoGrow(input);
-      toast(state.mode === 'meeting'
-        ? '🤝 ' + state.turns + '턴 회의를 시작했어요. 첫 답변을 기다려요.'
-        : '질문을 보냈어요.');
+      toast(meeting
+        ? '🤝 ' + state.turns + '턴 회의(' + visible + ')를 시작했어요.'
+        : targetName(state.roomTarget) + '에게 질문을 보냈어요.');
       await syncRoom();
     } catch (error) {
       if (error.status !== 401) toast(error.message);
@@ -628,10 +692,11 @@
   /* ------------------------------------------------------------------ */
 
   function turnOrder(turns) {
-    // 1턴은 피클AI, 2턴은 메타 뮤즈 … 로 번갈아 간다.
+    // 참여자 순서대로 돈다: 피클 + 뮤즈면 피클 → 뮤즈 → …
     var names = [];
+    var participants = participantList();
     for (var index = 1; index <= turns; index += 1) {
-      names.push(index % 2 === 1 ? PICKLE : MUSE);
+      names.push(targetName(participants[(index - 1) % participants.length]));
     }
     return names.join(' → ');
   }
@@ -641,23 +706,27 @@
     $('modeOnce').classList.toggle('active', !meeting);
     $('modeMeeting').classList.toggle('active', meeting);
     $('turnPills').classList.toggle('hidden', !meeting);
+    $('roomTargetRow').classList.toggle('hidden', meeting);
+    $('participantsRow').classList.toggle('hidden', !meeting);
 
     Array.prototype.forEach.call(document.querySelectorAll('.pill'), function (pill) {
       pill.classList.toggle('active', parseInt(pill.getAttribute('data-turns'), 10) === state.turns);
     });
+    if ($('participants')) $('participants').value = state.participants;
 
     var input = $('roomInput');
     var hint = $('composeHint');
     if (meeting) {
-      input.placeholder = state.turns + '턴 회의 안건을 적어 주세요. 피클AI부터 번갈아 답해요.';
+      input.placeholder = state.turns + '턴 회의 안건을 적어 주세요. ' + targetName(participantList()[0]) + '부터 답해요.';
       hint.textContent = state.turns + '턴 회의 · ' + turnOrder(state.turns);
     } else {
-      input.placeholder = '질문을 적어 보내세요. 피클AI가 먼저 한 번 답해요.';
-      hint.textContent = '피클AI가 한 번 답해요.';
+      input.placeholder = '질문을 적어 보내세요. 고른 대상이 한 번 답해요.';
+      hint.textContent = targetName(state.roomTarget) + '가 한 번 답해요.';
     }
     try {
       sessionStorage.setItem(KEYS.mode, state.mode);
       sessionStorage.setItem(KEYS.turns, String(state.turns));
+      sessionStorage.setItem(KEYS.participants, state.participants);
     } catch (error) { /* 무시 */ }
   }
 
@@ -690,6 +759,20 @@
 
     $('modeOnce').addEventListener('click', function () { state.mode = 'once'; applyMode(); });
     $('modeMeeting').addEventListener('click', function () { state.mode = 'meeting'; applyMode(); });
+    $('target').addEventListener('change', function () {
+      state.officeTarget = validTarget($('target').value) || 'pickle';
+      try { sessionStorage.setItem(KEYS.directTarget, state.officeTarget); } catch (error) { /* 무시 */ }
+    });
+    $('roomTarget').addEventListener('change', function () {
+      state.roomTarget = validTarget($('roomTarget').value) || 'pickle';
+      applyMode();
+      try { sessionStorage.setItem(KEYS.roomTarget, state.roomTarget); } catch (error) { /* 무시 */ }
+    });
+    $('participants').addEventListener('change', function () {
+      var value = $('participants').value;
+      state.participants = PARTICIPANT_SETS[value] ? value : DEFAULT_PARTICIPANTS;
+      applyMode();
+    });
     Array.prototype.forEach.call(document.querySelectorAll('.pill'), function (pill) {
       pill.addEventListener('click', function () {
         state.turns = parseInt(pill.getAttribute('data-turns'), 10) || 4;

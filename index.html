@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#111111" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="AI 비서실" />
-  <title>🤖 AI 비서실 · 피클 + 메타 뮤즈</title>
+  <title>🤖 AI 비서실 · 피클 + 메타 뮤즈 + Cue</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -28,7 +28,7 @@
     <div class="card gate-card">
       <div class="gate-mark">🤖</div>
       <h1>AI 비서실</h1>
-      <p class="muted">피클 + 메타 뮤즈 · 4·6·8턴 자동 회의</p>
+      <p class="muted">피클 + 메타 뮤즈 + Cue · 4·6·8턴 자동 회의</p>
       <div id="googleButton" class="google-slot"></div>
       <p id="gateError" class="error hidden" role="alert"></p>
       <p class="muted small">허용된 Google 계정만 들어올 수 있습니다. 로그인 정보는 이 탭이 닫히면 사라집니다.</p>
@@ -63,8 +63,9 @@
           <div class="compose-row">
             <label class="target-label" for="target">대상</label>
             <select id="target" class="target">
-              <option value="muse">메타 뮤즈</option>
-              <option value="pickle">피클AI</option>
+              <option value="pickle" selected>피클AI</option>
+              <option value="web">메타 뮤즈</option>
+              <option value="cue">Cue</option>
             </select>
           </div>
           <div class="input-row">
@@ -93,6 +94,22 @@
               <button class="pill" data-turns="6" type="button">6턴</button>
               <button class="pill" data-turns="8" type="button">8턴</button>
             </div>
+          </div>
+          <div id="roomTargetRow" class="compose-row">
+            <label class="target-label" for="roomTarget">대상</label>
+            <select id="roomTarget" class="target">
+              <option value="pickle" selected>피클AI</option>
+              <option value="web">메타 뮤즈</option>
+              <option value="cue">Cue</option>
+            </select>
+          </div>
+          <div id="participantsRow" class="compose-row hidden">
+            <label class="target-label" for="participants">참여자</label>
+            <select id="participants" class="target">
+              <option value="pickle,agent-room" selected>피클 + 뮤즈</option>
+              <option value="pickle,cue">피클 + Cue</option>
+              <option value="pickle,agent-room,cue">3인 전체 (피클·뮤즈·Cue)</option>
+            </select>
           </div>
           <div class="input-row">
             <textarea id="roomInput" rows="2" placeholder="질문을 적어 보내세요. 피클AI가 먼저 한 번 답해요."></textarea>

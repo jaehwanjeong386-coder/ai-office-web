@@ -33,6 +33,10 @@
           { id: 's1', message: '이번 주 클립 주제 추천해줘', source: 'pickle', status: 'done',
             reply: '세 가지로 추천합니다: 전세대출 금리, 연금 수령 한도, 건강검진 항목.',
             created_at: iso(320), replied_at: iso(300), acked: false,
+            meeting_id: null, topic: null, turn_index: 0, max_turns: 1, turns_left: 0 },
+          { id: 'c1', message: 'Cue에게도 같은 질문', source: 'cue', status: 'done',
+            reply: 'Cue입니다. 세 주제 중 전세대출 금리부터 쓰고, 2주 뒤 조회수로 다음 순서를 정하는 걸 추천합니다.',
+            created_at: iso(180), replied_at: iso(150), acked: false,
             meeting_id: null, topic: null, turn_index: 0, max_turns: 1, turns_left: 0 }
         ]
       };
