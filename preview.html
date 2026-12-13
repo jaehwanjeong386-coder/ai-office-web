@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>미리보기 · AI 비서실</title>
+</head>
+<body>
+  <p style="font-family: sans-serif; padding: 24px;">미리보기를 불러오는 중…</p>
+  <script>
+    /* 디자인 미리보기 — index.html 을 그대로 불러와, 네트워크 대신 샘플 데이터로 그립니다.
+     * 실제 릴레이·로그인과는 연결되지 않습니다(가짜 세션·가짜 응답). 화면 확인용. */
+    (async function () {
+      var now = Date.now();
+      function iso(secondsAgo) { return new Date(now - secondsAgo * 1000).toISOString(); }
+      var topic = '블로그 수익화 다음 단계';
+      var feed = {
+        ok: true, count: 4, total: 4, pending: 1,
+        items: [
+          { id: 'a1', message: '[자동 회의 1/4] 주제: ' + topic, source: 'agent-room', status: 'done',
+            reply: '지금 쓰는 글 3편에 제휴 상품을 먼저 붙여 보세요. 새 글은 그다음입니다.',
+            created_at: iso(640), replied_at: iso(620), acked: false,
+            meeting_id: 'm1', topic: topic, turn_index: 1, max_turns: 4, turns_left: 3 },
+          { id: 'a2', message: '[자동 회의 2/4] 주제: ' + topic + '\n\n상대 직전 답변:\n"지금 쓰는 글 3편에…"',
+            source: 'pickle', status: 'done',
+            reply: '실행 순서는 클립 주 3회 고정 → 제휴 링크 삽입 → 2주 뒤 클릭률로 판단입니다. 광고 단가가 낮은 글은 과감히 접는 게 낫습니다.',
+            created_at: iso(610), replied_at: iso(590), acked: false,
+            meeting_id: 'm1', topic: topic, turn_index: 2, max_turns: 4, turns_left: 2 },
+          { id: 'a3', message: '[자동 회의 3/4] 주제: ' + topic + '\n\n상대 직전 답변:\n"실행 순서는…"',
+            source: 'agent-room', status: 'pending', reply: null,
+            created_at: iso(70), replied_at: null, acked: false,
+            meeting_id: 'm1', topic: topic, turn_index: 3, max_turns: 4, turns_left: 1 },
+          { id: 's1', message: '이번 주 클립 주제 추천해줘', source: 'web', status: 'done',
+            reply: '세 가지로 추천합니다: 전세대출 금리, 연금 수령 한도, 건강검진 항목.',
+            created_at: iso(320), replied_at: iso(300), acked: false,
+            meeting_id: null, topic: null, turn_index: 0, max_turns: 1, turns_left: 0 }
+        ]
+      };
+
+      var stub = [
+        '<scr' + 'ipt>',
+        'try{sessionStorage.setItem("aiOffice.session", JSON.stringify({token:"preview",email:"미리보기 계정",expires_at:Math.floor(Date.now()/1000)+3600}));}catch(e){}',
+        'window.AI_OFFICE_CONFIG={GOOGLE_CLIENT_ID:"preview.apps.googleusercontent.com",RELAY_URL:"https://preview.invalid"};',
+        'window.fetch=function(){return Promise.resolve(new Response(JSON.stringify(' + JSON.stringify(feed) + '),{status:200,headers:{"Content-Type":"application/json"}}));};',
+        '</scr' + 'ipt>'
+      ].join('');
+      var style = '<style>.preview-banner{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:9999;' +
+        'background:#111;color:#fff;font:600 11px/1.4 -apple-system,sans-serif;padding:6px 12px;border-radius:999px;' +
+        'pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,.2)}.app{padding-top:28px}</style>';
+
+      try {
+        var response = await fetch('index.html');
+        var html = await response.text();
+        html = html.replace('<script src="config.js"></script>', '<script src="config.js"></script>' + stub);
+        html = html.replace('</head>', style + '</head>');
+        html = html.replace('<body>', '<body><div class="preview-banner">미리보기 · 실제 대화가 아닙니다</div>');
+        document.open();
+        document.write(html);
+        document.close();
+      } catch (error) {
+        document.body.innerHTML = '<p style="font-family:sans-serif;padding:24px">미리보기를 불러오지 못했어요. GitHub Pages 주소에서 열어 주세요.</p>';
+      }
+    })();
+  </script>
+</body>
+</html>
