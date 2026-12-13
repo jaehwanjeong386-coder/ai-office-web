@@ -61,9 +61,10 @@
           if (text.indexOf('id="app"') !== -1 && text.indexOf('app.js') !== -1) { html = text; break; }
         } catch (error) { /* 다음 후보 */ }
       }
+      var cfgTag = '<script src="config.js">' + '<' + '/script>';
       try {
         if (!html) throw new Error('index.html 을 읽지 못했습니다');
-        html = html.replace('<script src="config.js"></script>', '<script src="config.js"></script>' + stub);
+        html = html.replace(cfgTag, cfgTag + stub);
         html = html.replace('</head>', style + '</head>');
         html = html.replace('<body>', '<body><div class="preview-banner">미리보기 · 실제 대화가 아닙니다</div>');
         document.open();
