@@ -48,9 +48,21 @@
         'background:#111;color:#fff;font:600 11px/1.4 -apple-system,sans-serif;padding:6px 12px;border-radius:999px;' +
         'pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,.2)}.app{padding-top:28px}</style>';
 
+      var sources = [
+        'index.html',
+        'https://raw.githubusercontent.com/jaehwanjeong386-coder/ai-office-web/main/index.html'
+      ];
+      var html = '';
+      for (var index = 0; index < sources.length; index += 1) {
+        try {
+          var response = await fetch(sources[index], { cache: 'no-store' });
+          if (!response.ok) continue;
+          var text = await response.text();
+          if (text.indexOf('id="app"') !== -1 && text.indexOf('app.js') !== -1) { html = text; break; }
+        } catch (error) { /* 다음 후보 */ }
+      }
       try {
-        var response = await fetch('index.html');
-        var html = await response.text();
+        if (!html) throw new Error('index.html 을 읽지 못했습니다');
         html = html.replace('<script src="config.js"></script>', '<script src="config.js"></script>' + stub);
         html = html.replace('</head>', style + '</head>');
         html = html.replace('<body>', '<body><div class="preview-banner">미리보기 · 실제 대화가 아닙니다</div>');
