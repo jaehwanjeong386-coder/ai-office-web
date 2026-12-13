@@ -21,6 +21,12 @@ window.AI_OFFICE_CONFIG = {
 
 Google Cloud 의 **승인된 JavaScript 원본**에 `https://<계정>.github.io` 를 등록해야 로그인 버튼이 동작합니다.
 
+## 미리보기
+
+`preview.html` — 샘플 데이터로 화면만 보는 페이지입니다(로그인·릴레이 연결 없음, 가짜 세션·가짜 응답). Google 설정을 채우기 전에 폰에서 레이아웃을 확인할 때 씁니다.
+
+https://jaehwanjeong386-coder.github.io/ai-office-web/preview.html
+
 ## 화면
 
 1. **비서실 지시** — 대상(메타 뮤즈 / 피클AI)을 고르고 한 번 질문합니다. 25초마다 새 답변을 확인하고, 답변이 화면에 뜨는 즉시 `ack` 처리합니다.
