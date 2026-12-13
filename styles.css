@@ -305,7 +305,7 @@ code {
   gap: 8px;
   margin-bottom: 8px;
 }
-.modes { display: flex; gap: 4px; background: #eef0f4; border-radius: 12px; padding: 3px; }
+.modes { display: flex; gap: 4px; background: #eef0f4; border-radius: 12px; padding: 3px; flex: none; }
 .mode {
   appearance: none;
   border: 0;
@@ -317,10 +317,11 @@ code {
   color: var(--muted);
   font-family: inherit;
   cursor: pointer;
+  white-space: nowrap;
 }
 .mode.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(17, 18, 28, 0.1); }
 
-.pills { display: flex; gap: 6px; }
+.pills { display: flex; gap: 6px; flex-wrap: wrap; }
 .pill {
   appearance: none;
   border: 1px solid var(--line);
@@ -332,6 +333,7 @@ code {
   color: var(--muted);
   font-family: inherit;
   cursor: pointer;
+  white-space: nowrap;
 }
 .pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
