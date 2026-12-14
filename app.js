@@ -1,7 +1,8 @@
-/* AI 비서실 대시보드
+/* AI 비서실 대시보드 (PC 웹) — 폰 미니앱과 같은 카카오톡 스타일 UI
  * - Google 로그인 게이트: ID 토큰을 릴레이에서 검증하고 24시간 세션을 받는다.
  * - 세션 토큰은 sessionStorage 에만 둔다(탭을 닫으면 사라짐). localStorage 사용 금지.
  * - 비밀값은 이 파일과 config.js 어디에도 두지 않는다.
+ * - 제미나이 모델은 UI 없이 gemini-2.5-flash-lite 로 고정한다(폰 미니앱과 동일).
  */
 (function () {
   'use strict';
@@ -10,21 +11,25 @@
 
   var KEYS = {
     session: 'aiOffice.session',
+    tab: 'aiOffice.tab',
     mode: 'aiOffice.mode',
     turns: 'aiOffice.turns',
     participants: 'aiOffice.participants',
-    geminiModel: 'aiOffice.geminiModel',
     directTarget: 'aiOffice.target',
     roomTarget: 'aiOffice.roomTarget',
     tidy: 'aiOffice.tidy'
   };
 
-  var LEGACY_MUSE = '메타 뮤즈'; // 옛 기록(web·agent-room)만 이 이름으로 보여 준다
-  var PICKLE = '피클AI';
-  var GEMINI = '제미나이';
-  var CUE = 'Cue';
+  var NAMES = {
+    pickle: '피클AI',
+    gemini: '제미나이',
+    cue: 'Cue',
+    web: '메타 뮤즈',
+    'agent-room': '메타 뮤즈' // 옛 기록만
+  };
+  var CHARS = { pickle: '피', gemini: 'G', cue: 'C', muse: '뮤' };
 
-  // 회의 참여자 조합 — 순서가 곧 턴 순서다. 2026-12-14부터 기본은 피클+제미나이.
+  // 회의 참여자 조합 — 순서가 곧 턴 순서다. 기본은 피클+제미나이.
   var PARTICIPANT_SETS = {
     'pickle,gemini': ['pickle', 'gemini'],
     'pickle,cue': ['pickle', 'cue'],
@@ -32,8 +37,11 @@
   };
   var DEFAULT_PARTICIPANTS = 'pickle,gemini';
 
-  // 제미나이 모델 — 값은 릴레이에 gemini_model 로 그대로 보낸다.
-  var GEMINI_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+  // 회의 턴 수 — 릴레이는 1~10턴을 받는다. 9턴은 3인 x 3라운드용.
+  var TURN_CHOICES = [4, 6, 8, 9];
+  var DEFAULT_TURNS = 4;
+
+  // 제미나이 모델 — 화면에 고르는 UI 없이 이 값으로 고정한다.
   var DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-lite';
 
   var OFFICE_POLL_MS = 25000; // 비서실 지시: 25초
@@ -42,11 +50,10 @@
 
   var state = {
     session: null,
-    tab: 'office',
+    tab: 'room',
     mode: 'once',
-    turns: 4,
+    turns: DEFAULT_TURNS,
     participants: DEFAULT_PARTICIPANTS,
-    geminiModel: DEFAULT_GEMINI_MODEL,
     tidy: false,
     officeTarget: 'pickle',
     roomTarget: 'pickle',
@@ -83,21 +90,17 @@
 
   function stripHeader(message) {
     var text = String(message || '');
-    var match = text.match(HEADER_RE);
-    if (match) text = text.replace(HEADER_RE, '');
+    if (HEADER_RE.test(text)) text = text.replace(HEADER_RE, '');
     var quoted = text.indexOf('\n\n상대 직전 답변:');
     if (quoted !== -1) text = text.slice(0, quoted);
     return text.trim();
   }
 
-  function targetName(source) {
-    if (source === 'pickle') return PICKLE;
-    if (source === 'gemini') return GEMINI;
-    if (source === 'cue') return CUE;
-    return LEGACY_MUSE; // 옛 기록(web·agent-room)
+  function nameOf(source) {
+    return NAMES[source] || NAMES.web;
   }
 
-  // 말풍선 클래스 · 뱃지용 — 모르는 source 는 옛 뮤즈 색으로 본다.
+  // 말풍선 클래스 · 아바타 글자용 — 모르는 source 는 옛 뮤즈 색으로 본다.
   function authorOf(source) {
     if (source === 'pickle') return 'pickle';
     if (source === 'gemini') return 'gemini';
@@ -109,15 +112,23 @@
     return PARTICIPANT_SETS[state.participants] || PARTICIPANT_SETS[DEFAULT_PARTICIPANTS];
   }
 
+  // 카톡식 시간 표기 — 오전/오후 h:mm
   function fmtTime(iso) {
     if (!iso) return '';
     var date = new Date(iso);
     if (isNaN(date.getTime())) return '';
-    try {
-      return date.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-    } catch (error) {
-      return '';
-    }
+    var h = date.getHours();
+    var m = String(date.getMinutes()).padStart(2, '0');
+    var ap = h < 12 ? '오전' : '오후';
+    h = h % 12 || 12;
+    return ap + ' ' + h + ':' + m;
+  }
+
+  function make(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
   }
 
   function toast(message, ms) {
@@ -128,13 +139,6 @@
     window.clearTimeout(toast._timer);
     toast._timer = window.setTimeout(function () { el.classList.add('hidden'); }, ms || 3200);
   }
-
-  function escapeText(node, text) {
-    node.textContent = text == null ? '' : String(text);
-    return node;
-  }
-
-  // (escapeText 는 textContent 사용을 돕는 검사용 헬퍼)
 
   /* ------------------------------------------------------------------ */
   /* 세션                                                                */
@@ -343,31 +347,29 @@
     $('app').classList.remove('hidden');
     $('accountEmail').textContent = state.session && state.session.email ? state.session.email : '';
 
+    var savedTab = sessionStorage.getItem(KEYS.tab);
+    state.tab = savedTab === 'office' ? 'office' : 'room';
     state.mode = sessionStorage.getItem(KEYS.mode) === 'meeting' ? 'meeting' : 'once';
-    var savedTurns = parseInt(sessionStorage.getItem(KEYS.turns) || '4', 10);
-    state.turns = [4, 6, 8].indexOf(savedTurns) >= 0 ? savedTurns : 4;
+    var savedTurns = parseInt(sessionStorage.getItem(KEYS.turns) || String(DEFAULT_TURNS), 10);
+    state.turns = TURN_CHOICES.indexOf(savedTurns) >= 0 ? savedTurns : DEFAULT_TURNS;
     var savedParticipants = sessionStorage.getItem(KEYS.participants) || DEFAULT_PARTICIPANTS;
     state.participants = PARTICIPANT_SETS[savedParticipants] ? savedParticipants : DEFAULT_PARTICIPANTS;
-    state.officeTarget = validTarget(sessionStorage.getItem(KEYS.directTarget)) || 'pickle';
-    state.roomTarget = validTarget(sessionStorage.getItem(KEYS.roomTarget)) || 'pickle';
-    var savedModel = sessionStorage.getItem(KEYS.geminiModel);
-    state.geminiModel = GEMINI_MODELS.indexOf(savedModel) >= 0 ? savedModel : DEFAULT_GEMINI_MODEL;
+    state.officeTarget = validOfficeTarget(sessionStorage.getItem(KEYS.directTarget)) || 'pickle';
+    state.roomTarget = validRoomTarget(sessionStorage.getItem(KEYS.roomTarget)) || 'pickle';
     state.tidy = sessionStorage.getItem(KEYS.tidy) === '1';
 
-    applyTargets();
-    applyMode();
+    applyControls();
     switchTab(state.tab, true);
   }
 
-  // 1회 질문 대상 — 피클AI · 제미나이 · Cue
-  function validTarget(value) {
-    return value === 'pickle' || value === 'gemini' || value === 'cue' ? value : '';
+  // 비서실 지시 대상 — 피클AI · 제미나이 · Cue · 메타 뮤즈(web)
+  function validOfficeTarget(value) {
+    return value === 'pickle' || value === 'gemini' || value === 'cue' || value === 'web' ? value : '';
   }
 
-  function applyTargets() {
-    $('target').value = state.officeTarget;
-    $('roomTarget').value = state.roomTarget;
-    $('participants').value = state.participants;
+  // 채팅방 1회 질문 대상 — 메타 뮤즈는 1회 지시 탭에서만 고를 수 있다
+  function validRoomTarget(value) {
+    return value === 'pickle' || value === 'gemini' || value === 'cue' ? value : '';
   }
 
   function stopTimers() {
@@ -380,18 +382,19 @@
   /* ------------------------------------------------------------------ */
 
   function switchTab(tab, immediate) {
-    state.tab = tab === 'room' ? 'room' : 'office';
-    var isOffice = state.tab === 'office';
-    $('paneOffice').classList.toggle('hidden', !isOffice);
-    $('paneRoom').classList.toggle('hidden', isOffice);
-    $('tabBtnOffice').classList.toggle('active', isOffice);
-    $('tabBtnRoom').classList.toggle('active', !isOffice);
-    $('tabBtnOffice').setAttribute('aria-selected', String(isOffice));
-    $('tabBtnRoom').setAttribute('aria-selected', String(!isOffice));
+    state.tab = tab === 'office' ? 'office' : 'room';
+    var isRoom = state.tab === 'room';
+    $('paneRoom').classList.toggle('hidden', !isRoom);
+    $('paneOffice').classList.toggle('hidden', isRoom);
+    $('tabBtnRoom').classList.toggle('active', isRoom);
+    $('tabBtnOffice').classList.toggle('active', !isRoom);
+    $('tabBtnRoom').setAttribute('aria-selected', String(isRoom));
+    $('tabBtnOffice').setAttribute('aria-selected', String(!isRoom));
+    try { sessionStorage.setItem(KEYS.tab, state.tab); } catch (error) { /* 무시 */ }
 
     stopTimers();
     if (immediate) {
-      if (isOffice) { syncOffice(); } else { syncRoom(); }
+      if (isRoom) { syncRoom(); } else { syncOffice(); }
     }
     schedulePoll();
   }
@@ -399,15 +402,70 @@
   function schedulePoll() {
     stopTimers();
     if (document.hidden) return;
-    if (state.tab === 'office') {
-      state.officeTimer = window.setTimeout(function () { syncOffice(); }, OFFICE_POLL_MS);
-    } else {
+    if (state.tab === 'room') {
       state.roomTimer = window.setTimeout(function () { syncRoom(); }, ROOM_POLL_MS);
+    } else {
+      state.officeTimer = window.setTimeout(function () { syncOffice(); }, OFFICE_POLL_MS);
     }
   }
 
   /* ------------------------------------------------------------------ */
-  /* 비서실 지시                                                         */
+  /* 말풍선 그리기                                                       */
+  /* ------------------------------------------------------------------ */
+
+  function meRow(text, at) {
+    var row = make('div', 'row-me');
+    var line = make('div', 'me-line');
+    if (at) line.appendChild(make('span', 'time-lbl', fmtTime(at)));
+    line.appendChild(make('div', 'bubble me', text));
+    row.appendChild(line);
+    return row;
+  }
+
+  function aiRow(source, text, at, badge) {
+    var who = authorOf(source);
+    var row = make('div', 'row-ai');
+    row.appendChild(make('div', 'avatar ' + who, CHARS[who] || '뮤'));
+
+    var col = make('div', 'ai-col');
+    var sender = make('div', 'sender');
+    sender.appendChild(document.createTextNode(nameOf(source)));
+    if (badge) sender.appendChild(make('span', 'turn-badge', badge));
+    col.appendChild(sender);
+
+    var line = make('div', 'ai-line');
+    line.appendChild(make('div', 'bubble ai ' + who, text));
+    if (at) line.appendChild(make('span', 'time-lbl', fmtTime(at)));
+    col.appendChild(line);
+
+    row.appendChild(col);
+    return row;
+  }
+
+  function waitingRow(source, badge) {
+    var who = authorOf(source);
+    var row = make('div', 'row-ai');
+    row.appendChild(make('div', 'avatar ' + who, CHARS[who] || '뮤'));
+    var col = make('div', 'ai-col');
+    var sender = make('div', 'sender');
+    sender.appendChild(document.createTextNode(nameOf(source)));
+    if (badge) sender.appendChild(make('span', 'turn-badge', badge));
+    col.appendChild(sender);
+    col.appendChild(make('div', 'waiting', nameOf(source) + ' 답변 대기 중...'));
+    row.appendChild(col);
+    return row;
+  }
+
+  function fillFeed(container, nodes) {
+    if (!container) return;
+    var atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
+    container.textContent = '';
+    nodes.forEach(function (node) { container.appendChild(node); });
+    if (atBottom) container.scrollTop = container.scrollHeight;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 비서실 지시 (1회)                                                   */
   /* ------------------------------------------------------------------ */
 
   async function syncOffice() {
@@ -435,34 +493,29 @@
   }
 
   function renderOffice() {
-    var thread = $('officeThread');
-    thread.textContent = '';
+    var nodes = [];
     var items = state.officeItems;
 
     if (!items.length) {
-      var empty = document.createElement('p');
-      empty.className = 'empty';
-      empty.textContent = '아직 보낸 지시가 없어요. 아래 입력창에서 대상을 고르고 한 번 물어보세요.';
-      thread.appendChild(empty);
+      nodes.push(make('div', 'empty', '아직 보낸 지시가 없어요. 아래에서 대상을 고르고 한 번 물어보세요.'));
     }
 
     items.forEach(function (item) {
-      thread.appendChild(bubbleRow('me', item.message ? stripHeader(item.message) : '', '', item.created_at, false));
+      nodes.push(meRow(stripHeader(item.message), item.created_at));
       if (item.status === 'done' && item.reply) {
-        thread.appendChild(bubbleRow(authorOf(item.source), item.reply, '', item.replied_at, false));
+        nodes.push(aiRow(item.source, item.reply, item.replied_at, ''));
       } else if (item.status === 'pending') {
-        var typing = document.createElement('p');
-        typing.className = 'typing';
-        typing.textContent = targetName(item.source) + ' 답변 작성 중…';
-        thread.appendChild(typing);
+        nodes.push(waitingRow(item.source, ''));
       }
     });
 
+    fillFeed($('officeThread'), nodes);
+
     var pending = items.filter(function (item) { return item.status === 'pending'; }).length;
+    $('officeCount').textContent = '대화 ' + items.length + '개';
     $('officeStatus').textContent = pending
       ? '다음 답변을 기다려요 · ' + pending + '건'
       : (state.lastOfficeSync ? '모두 답변했어요 · 마지막 확인 ' + fmtTime(state.lastOfficeSync.toISOString()) : '불러오는 중…');
-    scrollToBottom(thread);
   }
 
   async function sendOffice() {
@@ -470,7 +523,7 @@
     var input = $('officeInput');
     var text = input.value.trim();
     if (!text) { input.focus(); return; }
-    var target = validTarget($('target').value) || 'pickle';
+    var target = validOfficeTarget(state.officeTarget) || 'pickle';
 
     state.officeBusy = true;
     $('officeSend').disabled = true;
@@ -481,16 +534,12 @@
           message: text,
           source: target,
           meeting_turns: 1,
-          gemini_model: state.geminiModel
+          gemini_model: DEFAULT_GEMINI_MODEL
         })
       });
       input.value = '';
       autoGrow(input);
-      toast(target === 'pickle'
-        ? '피클AI에게 보냈어요. 5분 안에 확인해요.'
-        : (target === 'cue'
-          ? 'Cue에게 보냈어요. Cue가 붙어 있으면 바로 읽어요.'
-          : '♊ 제미나이에게 보냈어요. 몇 초 안에 답해요.'));
+      toast(targetToast(target));
       await syncOffice();
     } catch (error) {
       if (error.status !== 401) toast(error.message);
@@ -498,6 +547,13 @@
       state.officeBusy = false;
       $('officeSend').disabled = false;
     }
+  }
+
+  function targetToast(target) {
+    if (target === 'pickle') return '피클AI에게 보냈어요. 5분 안에 확인해요.';
+    if (target === 'cue') return 'Cue에게 보냈어요. Cue가 붙어 있으면 바로 읽어요.';
+    if (target === 'web') return '메타 뮤즈에게 보냈어요. 뮤즈 앱에서 확인해요.';
+    return '♊ 제미나이에게 보냈어요. 몇 초 안에 답해요.';
   }
 
   /* ------------------------------------------------------------------ */
@@ -517,146 +573,49 @@
     }
   }
 
-  function buildBubbles(items) {
-    var out = [];
+  function renderRoom() {
+    var nodes = [];
+    var items = state.roomItems.slice();
+
+    if (state.tidy && items.length > 12) {
+      var hidden = items.length - 10;
+      items = items.slice(-10);
+      nodes.push(make('div', 'tidy-note', '이전 대화 ' + hidden + '개는 접어 두었어요'));
+    }
+
+    if (!items.length) {
+      nodes.push(make('div', 'empty', '아직 대화가 없어요. 아래에서 1회 질문을 보내거나 🤝 자동 회의를 시작해 보세요.'));
+    }
+
     items.forEach(function (item) {
       var isMeeting = Boolean(item.meeting_id);
-      var turn = item.turn_index || 0;
+      var turn = item.turn_index || 1;
       var max = item.max_turns || 1;
+      var badge = isMeeting ? turn + '/' + max : '';
 
       if (isMeeting && turn >= 2) {
-        out.push({
-          kind: 'relay',
-          key: item.id + '-relay',
-          text: item.status === 'done'
-            ? '🤝 회의 ' + turn + '/' + max + ' · ' + targetName(item.source) + '의 답변'
-            : '🤝 회의 ' + turn + '/' + max + ' · ' + targetName(item.source) + '에게 전달 중',
-          done: item.status === 'done',
-          pending: item.status === 'pending'
-        });
+        nodes.push(make('div', 'relay-pill',
+          '회의 ' + turn + '/' + max + ' · ' + nameOf(item.source)));
       } else {
-        out.push({
-          kind: 'bubble',
-          key: item.id + '-q',
-          author: 'me',
-          text: stripHeader(item.message),
-          chip: isMeeting ? '회의 ' + turn + '/' + max : '',
-          at: item.created_at,
-          pending: item.status === 'pending'
-        });
+        if (isMeeting) nodes.push(make('div', 'relay-pill', '🤝 자동 회의 ' + max + '턴 시작'));
+        nodes.push(meRow(stripHeader(item.message), item.created_at));
       }
 
       if (item.status === 'done' && item.reply) {
-        out.push({
-          kind: 'bubble',
-          key: item.id + '-a',
-          author: authorOf(item.source),
-          text: item.reply,
-          chip: isMeeting ? '회의 ' + turn + '/' + max : '',
-          at: item.replied_at,
-          pending: false
-        });
+        nodes.push(aiRow(item.source, item.reply, item.replied_at, badge));
       } else if (item.status === 'pending') {
-        out.push({
-          kind: 'typing',
-          key: item.id + '-t',
-          text: targetName(item.source) + ' 답변 작성 중…'
-        });
-      }
-    });
-    return out;
-  }
-
-  function renderRoom() {
-    var thread = $('feed');
-    thread.textContent = '';
-
-    var bubbles = buildBubbles(state.roomItems);
-    var pendingCount = bubbles.filter(function (bubble) { return bubble.pending; }).length;
-
-    if (!bubbles.length) {
-      var empty = document.createElement('p');
-      empty.className = 'empty';
-      empty.textContent = '아직 대화가 없어요. 1회 질문을 보내거나 🤝 자동 회의를 시작해 보세요.';
-      thread.appendChild(empty);
-    }
-
-    if (state.tidy && bubbles.length > 12) {
-      var recentStart = bubbles.length - 10;
-      var kept = bubbles.filter(function (bubble, index) {
-        return index >= recentStart || bubble.pending;
-      });
-      var note = document.createElement('p');
-      note.className = 'tidy-note';
-      note.textContent = '이전 대화 ' + (bubbles.length - kept.length) + '개는 정리했어요';
-      thread.appendChild(note);
-      bubbles = kept;
-    }
-
-    bubbles.forEach(function (bubble) {
-      if (bubble.kind === 'relay') {
-        var relay = document.createElement('p');
-        relay.className = 'relay' + (bubble.done ? ' done' : '');
-        relay.textContent = bubble.text;
-        thread.appendChild(relay);
-      } else if (bubble.kind === 'typing') {
-        var typing = document.createElement('p');
-        typing.className = 'typing';
-        typing.textContent = bubble.text;
-        thread.appendChild(typing);
-      } else {
-        thread.appendChild(bubbleRow(bubble.author, bubble.text, bubble.chip, bubble.at, bubble.pending));
+        nodes.push(waitingRow(item.source, badge));
       }
     });
 
-    $('roomStatus').textContent = pendingCount
-      ? '다음 답변을 기다려요 · ' + pendingCount + '건'
-      : (state.lastRoomSync ? '28초마다 자동 동기화 · 마지막 ' + fmtTime(state.lastRoomSync.toISOString()) : '불러오는 중…');
-    $('tidy').textContent = state.tidy ? '되돌리기' : '정리';
-    scrollToBottom(thread);
-  }
+    fillFeed($('feed'), nodes);
 
-  function bubbleRow(author, text, chip, at, pending) {
-    var row = document.createElement('div');
-    row.className = 'row ' + author;
-
-    var who = document.createElement('div');
-    who.className = 'who-line';
-    who.textContent = author === 'me' ? '나' : targetName(author);
-    row.appendChild(who);
-
-    var bubble = document.createElement('div');
-    bubble.className = 'bubble';
-    bubble.textContent = text;
-    row.appendChild(bubble);
-
-    if (chip || at) {
-      var meta = document.createElement('div');
-      meta.className = 'meta-line';
-      if (chip) {
-        var chipEl = document.createElement('span');
-        chipEl.className = 'turn-chip';
-        chipEl.textContent = chip;
-        meta.appendChild(chipEl);
-      }
-      if (at) {
-        var time = document.createElement('span');
-        time.textContent = fmtTime(at);
-        meta.appendChild(time);
-      }
-      if (pending) {
-        var wait = document.createElement('span');
-        wait.textContent = '답변 대기';
-        meta.appendChild(wait);
-      }
-      row.appendChild(meta);
-    }
-    return row;
-  }
-
-  function scrollToBottom(thread) {
-    if (!thread) return;
-    thread.scrollTop = thread.scrollHeight;
+    var pending = state.roomItems.filter(function (item) { return item.status === 'pending'; }).length;
+    $('roomCount').textContent = '대화 ' + state.roomItems.length + '개';
+    $('roomStatus').textContent = pending
+      ? '다음 답변을 기다려요 · ' + pending + '건'
+      : (state.lastRoomSync ? '실시간 동기화됨 · 마지막 ' + fmtTime(state.lastRoomSync.toISOString()) : '불러오는 중…');
+    $('tidy').textContent = state.tidy ? '🗂 되돌리기' : '🗂 정리';
   }
 
   async function sendRoom() {
@@ -667,7 +626,7 @@
 
     var meeting = state.mode === 'meeting';
     var participants = participantList();
-    var visible = participants.map(targetName).join('·');
+    var visible = participants.map(nameOf).join('·');
 
     state.roomBusy = true;
     $('roomSend').disabled = true;
@@ -677,7 +636,7 @@
           message: text,
           meeting_turns: state.turns,
           participants: participants,
-          gemini_model: state.geminiModel
+          gemini_model: DEFAULT_GEMINI_MODEL
         };
         try {
           await api('/api/muse-chat/meeting', { method: 'POST', body: JSON.stringify(body) });
@@ -691,7 +650,7 @@
               source: participants[0],
               meeting_turns: state.turns,
               participants: participants,
-              gemini_model: state.geminiModel
+              gemini_model: DEFAULT_GEMINI_MODEL
             })
           });
         }
@@ -702,7 +661,7 @@
             message: text,
             source: state.roomTarget,
             meeting_turns: 1,
-            gemini_model: state.geminiModel
+            gemini_model: DEFAULT_GEMINI_MODEL
           })
         });
       }
@@ -710,7 +669,7 @@
       autoGrow(input);
       toast(meeting
         ? '🤝 ' + state.turns + '턴 회의(' + visible + ')를 시작했어요.'
-        : targetName(state.roomTarget) + '에게 질문을 보냈어요.');
+        : targetToast(state.roomTarget));
       await syncRoom();
     } catch (error) {
       if (error.status !== 401) toast(error.message);
@@ -721,49 +680,44 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 입력창 모드(1회 질문 / 자동 회의)                                   */
+  /* 입력창 컨트롤(1회 질문 / 자동 회의 · 턴 · 참여자 · 대상)            */
   /* ------------------------------------------------------------------ */
 
-  function turnOrder(turns) {
-    // 참여자 순서대로 돈다: 피클 + 뮤즈면 피클 → 뮤즈 → …
-    var names = [];
-    var participants = participantList();
-    for (var index = 1; index <= turns; index += 1) {
-      names.push(targetName(participants[(index - 1) % participants.length]));
-    }
-    return names.join(' → ');
-  }
-
-  function applyMode() {
+  function applyControls() {
     var meeting = state.mode === 'meeting';
     $('modeOnce').classList.toggle('active', !meeting);
     $('modeMeeting').classList.toggle('active', meeting);
     $('turnPills').classList.toggle('hidden', !meeting);
-    $('roomTargetRow').classList.toggle('hidden', meeting);
-    $('participantsRow').classList.toggle('hidden', !meeting);
+    $('participantPills').classList.toggle('hidden', !meeting);
+    $('roomTargetPills').classList.toggle('hidden', meeting);
 
-    Array.prototype.forEach.call(document.querySelectorAll('.pill[data-turns]'), function (pill) {
+    Array.prototype.forEach.call(document.querySelectorAll('#turnPills .pill.turn'), function (pill) {
       pill.classList.toggle('active', parseInt(pill.getAttribute('data-turns'), 10) === state.turns);
     });
-    Array.prototype.forEach.call(document.querySelectorAll('.pill.model'), function (pill) {
-      pill.classList.toggle('active', pill.getAttribute('data-model') === state.geminiModel);
+    Array.prototype.forEach.call(document.querySelectorAll('#participantPills .pill.part'), function (pill) {
+      pill.classList.toggle('active', pill.getAttribute('data-participants') === state.participants);
     });
-    if ($('participants')) $('participants').value = state.participants;
+    Array.prototype.forEach.call(document.querySelectorAll('#roomTargetPills .pill.target'), function (pill) {
+      pill.classList.toggle('active', pill.getAttribute('data-target') === state.roomTarget);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#officeControls .pill.target'), function (pill) {
+      pill.classList.toggle('active', pill.getAttribute('data-target') === state.officeTarget);
+    });
 
     var input = $('roomInput');
-    var hint = $('composeHint');
     if (meeting) {
-      input.placeholder = state.turns + '턴 회의 안건을 적어 주세요. ' + targetName(participantList()[0]) + '부터 답해요.';
-      hint.textContent = state.turns + '턴 회의 · ' + turnOrder(state.turns);
+      input.placeholder = state.turns + '턴 회의 주제를 입력하세요 · ' + participantList().map(nameOf).join('→');
     } else {
-      input.placeholder = '질문을 적어 보내세요. 고른 대상이 한 번 답해요.';
-      hint.textContent = targetName(state.roomTarget) + '가 한 번 답해요.';
+      input.placeholder = nameOf(state.roomTarget) + '에게 한 번 질문';
     }
+    $('officeInput').placeholder = nameOf(state.officeTarget) + '에게 1회 지시';
+
     try {
       sessionStorage.setItem(KEYS.mode, state.mode);
       sessionStorage.setItem(KEYS.turns, String(state.turns));
       sessionStorage.setItem(KEYS.participants, state.participants);
-      sessionStorage.setItem(KEYS.geminiModel, state.geminiModel);
+      sessionStorage.setItem(KEYS.directTarget, state.officeTarget);
+      sessionStorage.setItem(KEYS.roomTarget, state.roomTarget);
     } catch (error) { /* 무시 */ }
   }
 
@@ -774,56 +728,57 @@
   function autoGrow(element) {
     if (!element) return;
     element.style.height = 'auto';
-    element.style.height = Math.min(element.scrollHeight, 132) + 'px';
+    element.style.height = Math.min(element.scrollHeight, 100) + 'px';
+  }
+
+  // Enter = 전송, Shift+Enter = 줄바꿈 (한글 조합 중에는 보내지 않는다)
+  function onComposeKey(event, send) {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    if (event.shiftKey) return;
+    event.preventDefault();
+    send();
   }
 
   function bind() {
     $('logout').addEventListener('click', function () { signOut(''); initGate(); });
-    $('tabBtnOffice').addEventListener('click', function () { switchTab('office', true); });
     $('tabBtnRoom').addEventListener('click', function () { switchTab('room', true); });
-
-    $('officeSend').addEventListener('click', sendOffice);
-    $('officeInput').addEventListener('input', function (event) { autoGrow(event.target); });
-    $('officeInput').addEventListener('keydown', function (event) {
-      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); sendOffice(); }
-    });
+    $('tabBtnOffice').addEventListener('click', function () { switchTab('office', true); });
 
     $('roomSend').addEventListener('click', sendRoom);
     $('roomInput').addEventListener('input', function (event) { autoGrow(event.target); });
-    $('roomInput').addEventListener('keydown', function (event) {
-      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); sendRoom(); }
-    });
+    $('roomInput').addEventListener('keydown', function (event) { onComposeKey(event, sendRoom); });
 
-    $('modeOnce').addEventListener('click', function () { state.mode = 'once'; applyMode(); });
-    $('modeMeeting').addEventListener('click', function () { state.mode = 'meeting'; applyMode(); });
-    $('target').addEventListener('change', function () {
-      state.officeTarget = validTarget($('target').value) || 'pickle';
-      try { sessionStorage.setItem(KEYS.directTarget, state.officeTarget); } catch (error) { /* 무시 */ }
-    });
-    $('roomTarget').addEventListener('change', function () {
-      state.roomTarget = validTarget($('roomTarget').value) || 'pickle';
-      applyMode();
-      try { sessionStorage.setItem(KEYS.roomTarget, state.roomTarget); } catch (error) { /* 무시 */ }
-    });
-    $('participants').addEventListener('change', function () {
-      var value = $('participants').value;
-      state.participants = PARTICIPANT_SETS[value] ? value : DEFAULT_PARTICIPANTS;
-      applyMode();
-    });
-    Array.prototype.forEach.call(document.querySelectorAll('.pill[data-turns]'), function (pill) {
+    $('officeSend').addEventListener('click', sendOffice);
+    $('officeInput').addEventListener('input', function (event) { autoGrow(event.target); });
+    $('officeInput').addEventListener('keydown', function (event) { onComposeKey(event, sendOffice); });
+
+    $('modeOnce').addEventListener('click', function () { state.mode = 'once'; applyControls(); });
+    $('modeMeeting').addEventListener('click', function () { state.mode = 'meeting'; applyControls(); });
+
+    Array.prototype.forEach.call(document.querySelectorAll('#turnPills .pill.turn'), function (pill) {
       pill.addEventListener('click', function () {
-        state.turns = parseInt(pill.getAttribute('data-turns'), 10) || 4;
-        applyMode();
+        var turns = parseInt(pill.getAttribute('data-turns'), 10);
+        state.turns = TURN_CHOICES.indexOf(turns) >= 0 ? turns : DEFAULT_TURNS;
+        applyControls();
       });
     });
-    Array.prototype.forEach.call(document.querySelectorAll('.pill.model'), function (pill) {
+    Array.prototype.forEach.call(document.querySelectorAll('#participantPills .pill.part'), function (pill) {
       pill.addEventListener('click', function () {
-        var model = pill.getAttribute('data-model');
-        state.geminiModel = GEMINI_MODELS.indexOf(model) >= 0 ? model : DEFAULT_GEMINI_MODEL;
-        applyMode();
-        toast(state.geminiModel === 'gemini-2.5-flash'
-          ? '제미나이 Flash 로 보내요 (무료 하루 20회).'
-          : '제미나이 Flash-Lite 로 보내요 (무료 하루 500회).');
+        var value = pill.getAttribute('data-participants');
+        state.participants = PARTICIPANT_SETS[value] ? value : DEFAULT_PARTICIPANTS;
+        applyControls();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#roomTargetPills .pill.target'), function (pill) {
+      pill.addEventListener('click', function () {
+        state.roomTarget = validRoomTarget(pill.getAttribute('data-target')) || 'pickle';
+        applyControls();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#officeControls .pill.target'), function (pill) {
+      pill.addEventListener('click', function () {
+        state.officeTarget = validOfficeTarget(pill.getAttribute('data-target')) || 'pickle';
+        applyControls();
       });
     });
 
@@ -836,10 +791,8 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
         stopTimers();
-      } else {
-        if (state.session) {
-          if (state.tab === 'office') syncOffice(); else syncRoom();
-        }
+      } else if (state.session) {
+        if (state.tab === 'room') syncRoom(); else syncOffice();
       }
     });
   }

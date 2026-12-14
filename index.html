@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#111111" />
+  <meta name="theme-color" content="#b2c7d9" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="AI 비서실" />
-  <title>🤖 AI 비서실 · 피클 + 제미나이 + Cue</title>
+  <title>AI 비서실 · 피클 + 제미나이 + Cue</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <!-- 1) 설정이 비어 있을 때 -->
-  <section id="setup" class="screen center hidden" aria-live="polite">
+  <section id="setup" class="screen hidden" aria-live="polite">
     <div class="card">
       <h1>⚙️ 설정이 아직 비어 있어요</h1>
       <p class="muted">아래 두 값을 <code>config.js</code> 에 넣으면 대시보드가 열립니다. 비밀값은 이 화면에 두지 않습니다.</p>
@@ -24,11 +24,11 @@
   </section>
 
   <!-- 2) 로그인 게이트 -->
-  <section id="gate" class="screen center hidden" aria-live="polite">
+  <section id="gate" class="screen hidden" aria-live="polite">
     <div class="card gate-card">
-      <div class="gate-mark">🤖</div>
+      <div class="logo big">AI</div>
       <h1>AI 비서실</h1>
-      <p class="muted">피클 + 제미나이 + Cue · 4·6·8턴 자동 회의</p>
+      <p class="muted">피클AI · 제미나이 · Cue · 메타 뮤즈</p>
       <div id="googleButton" class="google-slot"></div>
       <p id="gateError" class="error hidden" role="alert"></p>
       <p class="muted small">허용된 Google 계정만 들어올 수 있습니다. 로그인 정보는 이 탭이 닫히면 사라집니다.</p>
@@ -37,99 +37,81 @@
 
   <!-- 3) 본 화면 -->
   <div id="app" class="app hidden">
-    <header class="topbar">
-      <div class="topbar-row">
-        <div class="brand">🤖 <b>AI 비서실</b></div>
-        <div class="who">
+    <header class="appbar">
+      <div class="appbar-row">
+        <div class="title-wrap">
+          <div class="logo">AI</div>
+          <div class="title-text">
+            <div class="title">AI 비서실</div>
+            <div class="sub" id="headerSub">피클AI · 제미나이 · Cue · 메타 뮤즈</div>
+          </div>
+        </div>
+        <div class="appbar-actions">
           <span id="accountEmail" class="email"></span>
-          <button id="logout" class="ghost small-btn" type="button">로그아웃</button>
+          <button id="logout" class="btn-sm" type="button">로그아웃</button>
         </div>
       </div>
       <nav class="tabs" role="tablist">
-        <button id="tabBtnOffice" class="tab active" role="tab" aria-selected="true" type="button">비서실 지시</button>
-        <button id="tabBtnRoom" class="tab" role="tab" aria-selected="false" type="button">에이전트 채팅방</button>
+        <button id="tabBtnRoom" class="tab active" role="tab" aria-selected="true" type="button">에이전트 채팅방</button>
+        <button id="tabBtnOffice" class="tab" role="tab" aria-selected="false" type="button">비서실 지시 (1회)</button>
       </nav>
     </header>
 
     <main class="main">
-      <!-- 비서실 지시 -->
-      <section id="paneOffice" class="pane" role="tabpanel">
-        <div class="pane-status">
-          <span id="officeStatus" class="status">불러오는 중…</span>
-          <span class="status-hint">25초마다 새 답변을 확인해요</span>
-        </div>
-        <div id="officeThread" class="thread"></div>
-        <div class="compose">
-          <div class="compose-row">
-            <label class="target-label" for="target">대상</label>
-            <select id="target" class="target">
-              <option value="pickle" selected>🟢 피클AI</option>
-              <option value="gemini">♊ 제미나이</option>
-              <option value="cue">🩵 Cue</option>
-            </select>
+      <!-- 에이전트 채팅방 -->
+      <section id="paneRoom" class="pane" role="tabpanel">
+        <div id="feed" class="feed"></div>
+        <div class="composer">
+          <div class="controls" id="roomControls">
+            <button id="modeOnce" class="pill active" type="button">💬 1회 질문</button>
+            <button id="modeMeeting" class="pill" type="button">🤝 자동 회의</button>
+            <span id="roomTargetPills" class="pill-group">
+              <button class="pill target active" data-target="pickle" type="button">🟢 피클AI</button>
+              <button class="pill target" data-target="gemini" type="button">♊ 제미나이</button>
+              <button class="pill target" data-target="cue" type="button">🩵 Cue</button>
+            </span>
+            <span id="turnPills" class="pill-group hidden">
+              <button class="pill turn active" data-turns="4" type="button">4턴</button>
+              <button class="pill turn" data-turns="6" type="button">6턴</button>
+              <button class="pill turn" data-turns="8" type="button">8턴</button>
+              <button class="pill turn" data-turns="9" type="button">9턴</button>
+            </span>
+            <span id="participantPills" class="pill-group hidden">
+              <button class="pill part active" data-participants="pickle,gemini" type="button">피클+제미나이</button>
+              <button class="pill part" data-participants="pickle,cue" type="button">피클+Cue</button>
+              <button class="pill part" data-participants="pickle,gemini,cue" type="button">3인 전체</button>
+            </span>
+            <button id="tidy" class="pill ghost" type="button">🗂 정리</button>
           </div>
           <div class="input-row">
-            <textarea id="officeInput" rows="2" placeholder="지시나 질문을 적어 주세요. 한 번 묻고 한 번 답해요."></textarea>
-            <button id="officeSend" class="send" type="button">보내기</button>
+            <textarea id="roomInput" rows="1" placeholder="메시지를 입력하세요"></textarea>
+            <button id="roomSend" class="send-btn" type="button">전송</button>
           </div>
-          <div class="compose-row model-row">
-            <span class="target-label">제미나이 모델</span>
-            <div class="pills" role="group" aria-label="제미나이 모델">
-              <button class="pill model active" data-model="gemini-2.5-flash-lite" type="button">♊ Flash-Lite · 하루 500회</button>
-              <button class="pill model" data-model="gemini-2.5-flash" type="button">♊ Flash · 하루 20회</button>
-            </div>
+          <div class="status-bar">
+            <span id="roomStatus">불러오는 중…</span>
+            <span id="roomCount"></span>
           </div>
-          <p class="hint">1회 질문 · 답변이 화면에 뜨면 자동으로 확인 처리돼요. 제미나이는 몇 초 안에 답해요.</p>
         </div>
       </section>
 
-      <!-- 에이전트 채팅방 -->
-      <section id="paneRoom" class="pane hidden" role="tabpanel">
-        <div class="pane-status room-status">
-          <span id="roomStatus" class="status">불러오는 중…</span>
-          <button id="tidy" class="ghost small-btn" type="button">정리</button>
-        </div>
-        <div id="feed" class="thread feed"></div>
-        <div class="compose">
-          <div class="mode-row">
-            <div class="modes" role="group" aria-label="보내기 방식">
-              <button id="modeOnce" class="mode active" type="button">💬 1회 질문</button>
-              <button id="modeMeeting" class="mode" type="button">🤝 자동 회의</button>
-            </div>
-            <div id="turnPills" class="pills hidden" role="group" aria-label="회의 턴 수">
-              <button class="pill active" data-turns="4" type="button">4턴</button>
-              <button class="pill" data-turns="6" type="button">6턴</button>
-              <button class="pill" data-turns="8" type="button">8턴</button>
-            </div>
-          </div>
-          <div id="roomTargetRow" class="compose-row">
-            <label class="target-label" for="roomTarget">대상</label>
-            <select id="roomTarget" class="target">
-              <option value="pickle" selected>🟢 피클AI</option>
-              <option value="gemini">♊ 제미나이</option>
-              <option value="cue">🩵 Cue</option>
-            </select>
-          </div>
-          <div id="participantsRow" class="compose-row hidden">
-            <label class="target-label" for="participants">참여자</label>
-            <select id="participants" class="target">
-              <option value="pickle,gemini" selected>피클 + 제미나이</option>
-              <option value="pickle,cue">피클 + Cue</option>
-              <option value="pickle,gemini,cue">3인 전체 (피클·제미나이·Cue)</option>
-            </select>
+      <!-- 비서실 지시 (1회) -->
+      <section id="paneOffice" class="pane hidden" role="tabpanel">
+        <div id="officeThread" class="feed"></div>
+        <div class="composer">
+          <div class="controls" id="officeControls">
+            <button class="pill target active" data-target="pickle" type="button">🟢 피클AI</button>
+            <button class="pill target" data-target="gemini" type="button">♊ 제미나이</button>
+            <button class="pill target" data-target="cue" type="button">🩵 Cue</button>
+            <button class="pill target" data-target="web" type="button">🟣 메타 뮤즈</button>
           </div>
           <div class="input-row">
-            <textarea id="roomInput" rows="2" placeholder="질문을 적어 보내세요. 피클AI가 먼저 한 번 답해요."></textarea>
-            <button id="roomSend" class="send" type="button">보내기</button>
+            <textarea id="officeInput" rows="1" placeholder="1회 지시 내용을 입력하세요"></textarea>
+            <button id="officeSend" class="send-btn" type="button">전송</button>
           </div>
-          <div class="compose-row model-row">
-            <span class="target-label">제미나이 모델</span>
-            <div class="pills" role="group" aria-label="제미나이 모델">
-              <button class="pill model active" data-model="gemini-2.5-flash-lite" type="button">♊ Flash-Lite · 하루 500회</button>
-              <button class="pill model" data-model="gemini-2.5-flash" type="button">♊ Flash · 하루 20회</button>
-            </div>
+          <div class="status-bar">
+            <span id="officeStatus">불러오는 중…</span>
+            <span id="officeCount"></span>
           </div>
-          <p id="composeHint" class="hint">피클AI가 한 번 답해요.</p>
         </div>
       </section>
     </main>
