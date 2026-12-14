@@ -176,12 +176,13 @@
     $('app').classList.add('hidden');
     $('setup').classList.add('hidden');
     $('gate').classList.remove('hidden');
-    if (message) showGateError(message);
     try {
       if (window.google && google.accounts && google.accounts.id) {
         google.accounts.id.disableAutoSelect();
       }
     } catch (error) { /* 무시 */ }
+    // 로그아웃·세션 만료 뒤에도 다시 로그인할 수 있게 Google 버튼을 새로 그린다.
+    initGate().then(function () { if (message) showGateError(message); });
   }
 
   /* ------------------------------------------------------------------ */
@@ -294,6 +295,7 @@
         auto_select: false,
         cancel_on_tap_outside: true
       });
+      $('googleButton').textContent = ''; // 다시 그릴 때 버튼이 겹치지 않게
       google.accounts.id.renderButton($('googleButton'), {
         type: 'standard',
         theme: 'outline',
@@ -740,7 +742,7 @@
   }
 
   function bind() {
-    $('logout').addEventListener('click', function () { signOut(''); initGate(); });
+    $('logout').addEventListener('click', function () { signOut(''); });
     $('tabBtnRoom').addEventListener('click', function () { switchTab('room', true); });
     $('tabBtnOffice').addEventListener('click', function () { switchTab('office', true); });
 
