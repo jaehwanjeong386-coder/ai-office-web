@@ -153,10 +153,16 @@
   }
 
   function topicOf(item) {
-    if (item.topic && String(item.topic).trim()) return String(item.topic).trim();
-    var text = String(item.message || '');
-    if (HEADER_RE.test(text)) text = text.replace(HEADER_RE, '');
-    return splitQuote(text).body.split('\n\n상대 직전 답변:')[0].trim();
+    var raw = (item.topic && String(item.topic).trim()) ? String(item.topic).trim() : '';
+    if (!raw) {
+      var text = String(item.message || '');
+      if (HEADER_RE.test(text)) text = text.replace(HEADER_RE, '');
+      raw = text.split('\n\n상대 직전 답변:')[0].trim();
+    }
+    // 회의를 답장 인용으로 시작한 경우 주제에 붙은 인용 머리말을 걷어낸다.
+    var parsed = splitQuote(raw);
+    if (!parsed.quote) return raw;
+    return parsed.body || parsed.quote;
   }
 
   // meeting_id 로 묶은 회의 목록(등장 순서 유지)
