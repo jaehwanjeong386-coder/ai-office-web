@@ -48,6 +48,7 @@
         </div>
         <div class="appbar-actions">
           <span id="accountEmail" class="email"></span>
+          <button id="clearScreen" class="btn-sm" type="button" data-act="clear-screen" title="이전 대화를 화면에서만 숨깁니다(서버 기록은 그대로)">🗂 화면 비우기</button>
           <button id="logout" class="btn-sm" type="button">로그아웃</button>
         </div>
       </div>
@@ -60,6 +61,7 @@
     <main class="main">
       <!-- 에이전트 채팅방 -->
       <section id="paneRoom" class="pane" role="tabpanel">
+        <div id="roomBanners" class="banner-zone"></div>
         <div id="feed" class="feed"></div>
         <div class="composer">
           <div class="controls" id="roomControls">
@@ -83,6 +85,7 @@
             </span>
             <button id="tidy" class="pill ghost" type="button">🗂 정리</button>
           </div>
+          <div id="roomReplyBanner" class="reply-banner hidden"></div>
           <div class="input-row">
             <textarea id="roomInput" rows="1" placeholder="메시지를 입력하세요"></textarea>
             <button id="roomSend" class="send-btn" type="button">전송</button>
@@ -96,6 +99,7 @@
 
       <!-- 비서실 지시 (1회) -->
       <section id="paneOffice" class="pane hidden" role="tabpanel">
+        <div id="officeBanners" class="banner-zone"></div>
         <div id="officeThread" class="feed"></div>
         <div class="composer">
           <div class="controls" id="officeControls">
@@ -104,6 +108,7 @@
             <button class="pill target" data-target="cue" type="button">🩵 Cue</button>
             <button class="pill target" data-target="web" type="button">🟣 메타 뮤즈</button>
           </div>
+          <div id="officeReplyBanner" class="reply-banner hidden"></div>
           <div class="input-row">
             <textarea id="officeInput" rows="1" placeholder="1회 지시 내용을 입력하세요"></textarea>
             <button id="officeSend" class="send-btn" type="button">전송</button>

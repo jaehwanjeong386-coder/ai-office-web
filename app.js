@@ -17,7 +17,9 @@
     participants: 'aiOffice.participants',
     directTarget: 'aiOffice.target',
     roomTarget: 'aiOffice.roomTarget',
-    tidy: 'aiOffice.tidy'
+    tidy: 'aiOffice.tidy',
+    // 화면에서만 숨긴 기준 시각(비밀값 아님). 이 시각 이전 대화는 화면에서 감춘다.
+    clearedBefore: 'aiOffice.clearedBefore'
   };
 
   var NAMES = {
@@ -55,6 +57,10 @@
     turns: DEFAULT_TURNS,
     participants: DEFAULT_PARTICIPANTS,
     tidy: false,
+    reply: null,
+    clearedBefore: null,
+    conclusionOpen: false,
+    replyIndex: Object.create(null),
     officeTarget: 'pickle',
     roomTarget: 'pickle',
     officeItems: [],
@@ -98,6 +104,152 @@
 
   function nameOf(source) {
     return NAMES[source] || NAMES.web;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 답장 인용 · 결론 카드 · 화면 비우기 도우미                          */
+  /* ------------------------------------------------------------------ */
+
+  // "[↩ 발신자: \"원문\"]\n본문" 을 인용과 본문으로 나눈다.
+  var QUOTE_RE = /^\[↩\s*([^:\[\]\n]{1,24})\s*:\s*"([\s\S]*?)"\]\s*\n?/;
+
+  function splitQuote(raw) {
+    var text = String(raw == null ? '' : raw);
+    var match = text.match(QUOTE_RE);
+    if (!match) return { who: '', quote: '', body: text.trim() };
+    return {
+      who: match[1].trim(),
+      quote: match[2].trim(),
+      body: text.slice(match[0].length).trim()
+    };
+  }
+
+  function cut(text, limit) {
+    var value = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+    if (!value) return '';
+    return value.length > limit ? value.slice(0, limit).trim() + '…' : value;
+  }
+
+  function quoteSafe(value) {
+    return String(value == null ? '' : value).replace(/["\]]/g, '').replace(/\s+/g, ' ').trim();
+  }
+
+  // 릴레이로 보낼 때 메시지 앞에 붙이는 인용 헤더
+  function quoteHeader(who, text) {
+    return '[↩ ' + quoteSafe(who) + ': "' + quoteSafe(cut(text, 50)) + '"]\n';
+  }
+
+  function tsOf(iso) {
+    var t = Date.parse(iso || '');
+    return isNaN(t) ? 0 : t;
+  }
+
+  function isCleared(item) {
+    if (!state.clearedBefore) return false;
+    var a = tsOf(item.created_at);
+    var b = tsOf(state.clearedBefore);
+    if (!a || !b) return false;
+    return a <= b;
+  }
+
+  function topicOf(item) {
+    if (item.topic && String(item.topic).trim()) return String(item.topic).trim();
+    var text = String(item.message || '');
+    if (HEADER_RE.test(text)) text = text.replace(HEADER_RE, '');
+    return splitQuote(text).body.split('\n\n상대 직전 답변:')[0].trim();
+  }
+
+  // meeting_id 로 묶은 회의 목록(등장 순서 유지)
+  function meetingGroups(items) {
+    var map = Object.create(null);
+    var order = [];
+    items.forEach(function (item) {
+      if (!item.meeting_id) return;
+      var group = map[item.meeting_id];
+      if (!group) {
+        group = map[item.meeting_id] = { id: item.meeting_id, items: [], max: 1 };
+        order.push(group);
+      }
+      group.items.push(item);
+      group.max = Math.max(group.max, item.max_turns || 1);
+    });
+    return order.map(function (group) {
+      var sources = [];
+      group.items.forEach(function (item) {
+        if (sources.indexOf(item.source) === -1) sources.push(item.source);
+      });
+      var doneItem = null;
+      group.items.forEach(function (item) {
+        if (item.status === 'done' && item.reply && (item.turn_index || 1) === group.max) {
+          doneItem = item;
+        }
+      });
+      return {
+        id: group.id,
+        max: group.max,
+        topic: topicOf(group.items[0]),
+        participants: sources.map(nameOf).join(' · '),
+        doneItem: doneItem,
+        pendingItems: group.items.filter(function (item) { return item.status === 'pending'; })
+      };
+    });
+  }
+
+  function latestCompletedMeeting(items) {
+    var best = null;
+    var bestTime = 0;
+    meetingGroups(items).forEach(function (group) {
+      if (!group.doneItem) return;
+      var time = tsOf(group.doneItem.replied_at || group.doneItem.created_at);
+      if (time >= bestTime) { bestTime = time; best = group; }
+    });
+    return best;
+  }
+
+  function latestPendingMeeting(items) {
+    var best = null;
+    var bestTime = 0;
+    meetingGroups(items).forEach(function (group) {
+      if (!group.pendingItems.length) return;
+      var last = group.pendingItems[group.pendingItems.length - 1];
+      var time = tsOf(last.created_at);
+      if (time >= bestTime) { bestTime = time; best = { group: group, pending: last }; }
+    });
+    if (!best) return null;
+    var waiting = [];
+    best.group.pendingItems.forEach(function (item) {
+      var name = nameOf(item.source);
+      if (waiting.indexOf(name) === -1) waiting.push(name);
+    });
+    return {
+      turn: best.pending.turn_index || 1,
+      max: best.group.max,
+      waiting: waiting.join(' · ')
+    };
+  }
+
+  // 말풍선 안에 인용 박스를 먼저 그리고 본문을 붙인다
+  function fillBubble(bubble, raw) {
+    var parsed = splitQuote(raw);
+    if (parsed.quote) {
+      var box = make('div', 'quote-box');
+      box.appendChild(make('div', 'q-who', '↩ ' + parsed.who));
+      box.appendChild(make('div', 'q-text', parsed.quote));
+      bubble.appendChild(box);
+    }
+    bubble.appendChild(document.createTextNode(parsed.body));
+    return bubble;
+  }
+
+  function replyActions(item, kind, rawText, who) {
+    state.replyIndex[item.id + ':' + kind] = { who: who, text: rawText };
+    var wrap = make('div', 'msg-actions ' + (kind === 'me' ? 'me' : 'ai'));
+    var button = make('button', 'reply-btn', '↩ 답장');
+    button.type = 'button';
+    button.setAttribute('data-id', item.id);
+    button.setAttribute('data-kind', kind);
+    wrap.appendChild(button);
+    return wrap;
   }
 
   // 말풍선 클래스 · 아바타 글자용 — 모르는 source 는 옛 뮤즈 색으로 본다.
@@ -359,8 +511,14 @@
     state.officeTarget = validOfficeTarget(sessionStorage.getItem(KEYS.directTarget)) || 'pickle';
     state.roomTarget = validRoomTarget(sessionStorage.getItem(KEYS.roomTarget)) || 'pickle';
     state.tidy = sessionStorage.getItem(KEYS.tidy) === '1';
+    try {
+      state.clearedBefore = localStorage.getItem(KEYS.clearedBefore) || null;
+    } catch (error) {
+      state.clearedBefore = null;
+    }
 
     applyControls();
+    renderReplyBanners();
     switchTab(state.tab, true);
   }
 
@@ -415,30 +573,32 @@
   /* 말풍선 그리기                                                       */
   /* ------------------------------------------------------------------ */
 
-  function meRow(text, at) {
+  function meRow(item, text, at) {
     var row = make('div', 'row-me');
     var line = make('div', 'me-line');
     if (at) line.appendChild(make('span', 'time-lbl', fmtTime(at)));
-    line.appendChild(make('div', 'bubble me', text));
+    line.appendChild(fillBubble(make('div', 'bubble me'), text));
     row.appendChild(line);
+    row.appendChild(replyActions(item, 'me', splitQuote(text).body, '나'));
     return row;
   }
 
-  function aiRow(source, text, at, badge) {
-    var who = authorOf(source);
+  function aiRow(item, text, at, badge) {
+    var who = authorOf(item.source);
     var row = make('div', 'row-ai');
     row.appendChild(make('div', 'avatar ' + who, CHARS[who] || '뮤'));
 
     var col = make('div', 'ai-col');
     var sender = make('div', 'sender');
-    sender.appendChild(document.createTextNode(nameOf(source)));
+    sender.appendChild(document.createTextNode(nameOf(item.source)));
     if (badge) sender.appendChild(make('span', 'turn-badge', badge));
     col.appendChild(sender);
 
     var line = make('div', 'ai-line');
-    line.appendChild(make('div', 'bubble ai ' + who, text));
+    line.appendChild(fillBubble(make('div', 'bubble ai ' + who), text));
     if (at) line.appendChild(make('span', 'time-lbl', fmtTime(at)));
     col.appendChild(line);
+    col.appendChild(replyActions(item, 'ai', text, nameOf(item.source)));
 
     row.appendChild(col);
     return row;
@@ -496,16 +656,21 @@
 
   function renderOffice() {
     var nodes = [];
-    var items = state.officeItems;
+    var all = state.officeItems;
+    var hidden = all.filter(isCleared).length;
+    var items = all.filter(function (item) { return !isCleared(item); });
+    renderOfficeBanners(hidden);
 
     if (!items.length) {
-      nodes.push(make('div', 'empty', '아직 보낸 지시가 없어요. 아래에서 대상을 고르고 한 번 물어보세요.'));
+      nodes.push(make('div', 'empty', all.length
+        ? '화면을 비웠어요. 위의 전체 보기로 다시 볼 수 있어요.'
+        : '아직 보낸 지시가 없어요. 아래에서 대상을 고르고 한 번 물어보세요.'));
     }
 
     items.forEach(function (item) {
-      nodes.push(meRow(stripHeader(item.message), item.created_at));
+      nodes.push(meRow(item, stripHeader(item.message), item.created_at));
       if (item.status === 'done' && item.reply) {
-        nodes.push(aiRow(item.source, item.reply, item.replied_at, ''));
+        nodes.push(aiRow(item, item.reply, item.replied_at, ''));
       } else if (item.status === 'pending') {
         nodes.push(waitingRow(item.source, ''));
       }
@@ -513,7 +678,7 @@
 
     fillFeed($('officeThread'), nodes);
 
-    var pending = items.filter(function (item) { return item.status === 'pending'; }).length;
+    var pending = all.filter(function (item) { return item.status === 'pending'; }).length;
     $('officeCount').textContent = '대화 ' + items.length + '개';
     $('officeStatus').textContent = pending
       ? '다음 답변을 기다려요 · ' + pending + '건'
@@ -526,6 +691,7 @@
     var text = input.value.trim();
     if (!text) { input.focus(); return; }
     var target = validOfficeTarget(state.officeTarget) || 'pickle';
+    var outgoing = state.reply ? quoteHeader(state.reply.who, state.reply.text) + text : text;
 
     state.officeBusy = true;
     $('officeSend').disabled = true;
@@ -533,7 +699,7 @@
       await api('/api/muse-chat/send', {
         method: 'POST',
         body: JSON.stringify({
-          message: text,
+          message: outgoing,
           source: target,
           meeting_turns: 1,
           gemini_model: DEFAULT_GEMINI_MODEL
@@ -541,6 +707,7 @@
       });
       input.value = '';
       autoGrow(input);
+      clearReply();
       toast(targetToast(target));
       await syncOffice();
     } catch (error) {
@@ -577,16 +744,22 @@
 
   function renderRoom() {
     var nodes = [];
-    var items = state.roomItems.slice();
+    var all = state.roomItems.slice();
+    var hidden = all.filter(isCleared).length;
+    var items = all.filter(function (item) { return !isCleared(item); });
+
+    renderRoomBanners(all, hidden);
 
     if (state.tidy && items.length > 12) {
-      var hidden = items.length - 10;
+      var tidied = items.length - 10;
       items = items.slice(-10);
-      nodes.push(make('div', 'tidy-note', '이전 대화 ' + hidden + '개는 접어 두었어요'));
+      nodes.push(make('div', 'tidy-note', '이전 대화 ' + tidied + '개는 접어 두었어요'));
     }
 
     if (!items.length) {
-      nodes.push(make('div', 'empty', '아직 대화가 없어요. 아래에서 1회 질문을 보내거나 🤝 자동 회의를 시작해 보세요.'));
+      nodes.push(make('div', 'empty', all.length
+        ? '화면을 비웠어요. 위의 전체 보기로 다시 볼 수 있어요.'
+        : '아직 대화가 없어요. 아래에서 1회 질문을 보내거나 🤝 자동 회의를 시작해 보세요.'));
     }
 
     items.forEach(function (item) {
@@ -600,11 +773,11 @@
           '회의 ' + turn + '/' + max + ' · ' + nameOf(item.source)));
       } else {
         if (isMeeting) nodes.push(make('div', 'relay-pill', '🤝 자동 회의 ' + max + '턴 시작'));
-        nodes.push(meRow(stripHeader(item.message), item.created_at));
+        nodes.push(meRow(item, stripHeader(item.message), item.created_at));
       }
 
       if (item.status === 'done' && item.reply) {
-        nodes.push(aiRow(item.source, item.reply, item.replied_at, badge));
+        nodes.push(aiRow(item, item.reply, item.replied_at, badge));
       } else if (item.status === 'pending') {
         nodes.push(waitingRow(item.source, badge));
       }
@@ -612,8 +785,8 @@
 
     fillFeed($('feed'), nodes);
 
-    var pending = state.roomItems.filter(function (item) { return item.status === 'pending'; }).length;
-    $('roomCount').textContent = '대화 ' + state.roomItems.length + '개';
+    var pending = all.filter(function (item) { return item.status === 'pending'; }).length;
+    $('roomCount').textContent = '대화 ' + items.length + '개';
     $('roomStatus').textContent = pending
       ? '다음 답변을 기다려요 · ' + pending + '건'
       : (state.lastRoomSync ? '실시간 동기화됨 · 마지막 ' + fmtTime(state.lastRoomSync.toISOString()) : '불러오는 중…');
@@ -629,13 +802,14 @@
     var meeting = state.mode === 'meeting';
     var participants = participantList();
     var visible = participants.map(nameOf).join('·');
+    var outgoing = state.reply ? quoteHeader(state.reply.who, state.reply.text) + text : text;
 
     state.roomBusy = true;
     $('roomSend').disabled = true;
     try {
       if (meeting) {
         var body = {
-          message: text,
+          message: outgoing,
           meeting_turns: state.turns,
           participants: participants,
           gemini_model: DEFAULT_GEMINI_MODEL
@@ -648,7 +822,7 @@
           await api('/api/muse-chat/send', {
             method: 'POST',
             body: JSON.stringify({
-              message: text,
+              message: outgoing,
               source: participants[0],
               meeting_turns: state.turns,
               participants: participants,
@@ -660,7 +834,7 @@
         await api('/api/muse-chat/send', {
           method: 'POST',
           body: JSON.stringify({
-            message: text,
+            message: outgoing,
             source: state.roomTarget,
             meeting_turns: 1,
             gemini_model: DEFAULT_GEMINI_MODEL
@@ -669,6 +843,7 @@
       }
       input.value = '';
       autoGrow(input);
+      clearReply();
       toast(meeting
         ? '🤝 ' + state.turns + '턴 회의(' + visible + ')를 시작했어요.'
         : targetToast(state.roomTarget));
@@ -678,6 +853,165 @@
     } finally {
       state.roomBusy = false;
       $('roomSend').disabled = false;
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 헤더 아래 배너(진행 중 회의 · 📌 결론 카드 · 숨김 안내)             */
+  /* ------------------------------------------------------------------ */
+
+  function renderRoomBanners(all, hidden) {
+    var zone = $('roomBanners');
+    if (!zone) return;
+    zone.textContent = '';
+
+    var progress = latestPendingMeeting(all);
+    if (progress) {
+      var banner = make('div', 'meeting-banner');
+      banner.appendChild(make('span', '', '💬'));
+      var text = make('span', 'mb-text');
+      text.appendChild(document.createTextNode('진행 중 회의 '));
+      text.appendChild(make('b', '', progress.turn + '/' + progress.max + '턴'));
+      text.appendChild(document.createTextNode(' · '));
+      text.appendChild(make('span', 'mb-wait', progress.waiting));
+      banner.appendChild(text);
+      zone.appendChild(banner);
+    }
+
+    var done = latestCompletedMeeting(all);
+    if (done) zone.appendChild(conclusionCard(done));
+
+    if (hidden) zone.appendChild(showAllNote(hidden));
+  }
+
+  function renderOfficeBanners(hidden) {
+    var zone = $('officeBanners');
+    if (!zone) return;
+    zone.textContent = '';
+    if (hidden) zone.appendChild(showAllNote(hidden));
+  }
+
+  function showAllNote(hidden) {
+    var note = make('div', 'cleared-note');
+    note.appendChild(make('span', '', '이전 대화 ' + hidden + '개 숨김'));
+    var button = make('button', '', '전체 보기(' + hidden + ')');
+    button.type = 'button';
+    button.setAttribute('data-act', 'show-all');
+    note.appendChild(button);
+    return note;
+  }
+
+  function conclusionCard(group) {
+    var card = make('div', 'conclusion' + (state.conclusionOpen ? ' open' : ''));
+    var head = make('button', 'conclusion-head');
+    head.type = 'button';
+    head.setAttribute('data-act', 'toggle-conclusion');
+    head.setAttribute('aria-expanded', String(Boolean(state.conclusionOpen)));
+    head.appendChild(make('span', '', '📌'));
+    head.appendChild(make('span', '', '결론 카드'));
+    head.appendChild(make('span', 'c-topic', cut(group.topic, 26)));
+    head.appendChild(make('span', 'c-caret', '▸'));
+    card.appendChild(head);
+
+    var body = make('div', 'conclusion-body');
+    body.appendChild(conclusionRow('안건 주제', group.topic));
+    body.appendChild(conclusionRow('참여 AI', group.participants));
+    body.appendChild(conclusionRow('최종 결론', cut(group.doneItem.reply, 420)));
+    body.appendChild(make('div', 'c-meta',
+      group.max + '턴 완료 · ' + fmtTime(group.doneItem.replied_at || group.doneItem.created_at)));
+    card.appendChild(body);
+    return card;
+  }
+
+  function conclusionRow(label, value) {
+    var row = make('div', 'c-row');
+    row.appendChild(make('span', 'c-label', label));
+    row.appendChild(make('span', 'c-value', value));
+    return row;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* ↩ 답장 인용 배너와 화면 비우기                                     */
+  /* ------------------------------------------------------------------ */
+
+  function renderReplyBanners() {
+    ['roomReplyBanner', 'officeReplyBanner'].forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.textContent = '';
+      if (!state.reply) {
+        el.classList.add('hidden');
+        return;
+      }
+      el.classList.remove('hidden');
+      var text = make('div', 'reply-text');
+      text.appendChild(make('span', 'reply-who', '↩ ' + state.reply.who + '에게 답장'));
+      text.appendChild(make('span', 'reply-quote', '"' + cut(state.reply.text, 40) + '"'));
+      el.appendChild(text);
+      var cancel = make('button', 'reply-cancel', '×');
+      cancel.type = 'button';
+      cancel.setAttribute('data-act', 'cancel-reply');
+      cancel.setAttribute('aria-label', '답장 취소');
+      el.appendChild(cancel);
+    });
+  }
+
+  function clearReply() {
+    state.reply = null;
+    renderReplyBanners();
+  }
+
+  function setClearedBefore(value) {
+    state.clearedBefore = value || null;
+    try {
+      if (value) localStorage.setItem(KEYS.clearedBefore, value);
+      else localStorage.removeItem(KEYS.clearedBefore);
+    } catch (error) { /* 저장 실패는 무시 */ }
+    renderRoom();
+    renderOffice();
+  }
+
+  // 화면 비우기 — 가장 최근 항목 이전 대화를 화면에서만 숨긴다(서버 기록은 그대로)
+  function clearScreen() {
+    var items = state.tab === 'office' ? state.officeItems : state.roomItems;
+    if (!items.length) { toast('비울 대화가 없어요.'); return; }
+    var latest = items[0];
+    items.forEach(function (item) {
+      if (tsOf(item.created_at) > tsOf(latest.created_at)) latest = item;
+    });
+    setClearedBefore(latest.created_at);
+    toast('화면에서만 비웠어요. 전체 보기로 다시 볼 수 있어요.');
+  }
+
+  function onDelegatedClick(event) {
+    var node = event.target;
+    if (!node || !node.closest) return;
+
+    var replyBtn = node.closest('.reply-btn');
+    if (replyBtn) {
+      var key = replyBtn.getAttribute('data-id') + ':' + replyBtn.getAttribute('data-kind');
+      var info = state.replyIndex[key];
+      if (info) {
+        state.reply = { who: info.who, text: info.text };
+        renderReplyBanners();
+        var input = state.tab === 'office' ? $('officeInput') : $('roomInput');
+        if (input) input.focus();
+      }
+      return;
+    }
+
+    var actor = node.closest('[data-act]');
+    if (!actor) return;
+    var action = actor.getAttribute('data-act');
+    if (action === 'cancel-reply') {
+      clearReply();
+    } else if (action === 'show-all') {
+      setClearedBefore('');
+    } else if (action === 'toggle-conclusion') {
+      state.conclusionOpen = !state.conclusionOpen;
+      renderRoom();
+    } else if (action === 'clear-screen') {
+      clearScreen();
     }
   }
 
@@ -742,6 +1076,7 @@
   }
 
   function bind() {
+    document.addEventListener('click', onDelegatedClick);
     $('logout').addEventListener('click', function () { signOut(''); });
     $('tabBtnRoom').addEventListener('click', function () { switchTab('room', true); });
     $('tabBtnOffice').addEventListener('click', function () { switchTab('office', true); });

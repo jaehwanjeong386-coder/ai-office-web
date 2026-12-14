@@ -25,6 +25,8 @@
   --pill-bg: #f1f3f5;
   --pill-text: #495057;
   --time-text: rgba(0, 0, 0, 0.55);
+  --reply-text: rgba(0, 0, 0, 0.5);
+  --banner-bg: rgba(255, 255, 255, 0.84);
   --danger: #c0392b;
   --radius: 14px;
   --max-width: 780px;
@@ -54,6 +56,8 @@
     --pill-bg: #2c323b;
     --pill-text: #d1d5db;
     --time-text: rgba(255, 255, 255, 0.55);
+    --reply-text: rgba(255, 255, 255, 0.6);
+    --banner-bg: rgba(255, 255, 255, 0.1);
   }
 }
 
@@ -381,6 +385,180 @@ code {
   background: var(--sys-pill);
   border-radius: 999px;
   padding: 4px 12px;
+}
+
+/* ---------- 헤더 아래 고정 배너(진행 중 회의 · 결론 카드 · 숨김 안내) ---------- */
+.banner-zone {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 12px;
+  background: var(--room-bg);
+}
+.banner-zone:empty { display: none; }
+.banner-zone > * { margin-top: 8px; }
+
+.meeting-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--banner-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.meeting-banner .mb-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meeting-banner b { font-weight: 800; }
+.meeting-banner .mb-wait { color: var(--muted); font-weight: 600; }
+
+.conclusion {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.conclusion-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 8px 11px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.conclusion-head:hover { background: rgba(127, 127, 127, 0.06); }
+.c-topic {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-weight: 600;
+}
+.c-caret { flex-shrink: 0; color: var(--muted); transition: transform 0.15s ease; }
+.conclusion.open .c-caret { transform: rotate(90deg); }
+.conclusion-body {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 11px 10px;
+  border-top: 1px dashed var(--border);
+}
+.conclusion.open .conclusion-body { display: flex; }
+.c-row { display: flex; gap: 8px; font-size: 12.5px; line-height: 1.45; }
+.c-label {
+  flex-shrink: 0;
+  width: 52px;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 11.5px;
+  padding-top: 1px;
+}
+.c-value { flex: 1; min-width: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.c-meta { font-size: 10.5px; color: var(--muted); text-align: right; }
+
+.cleared-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  align-self: center;
+  font-size: 11.5px;
+  color: var(--sys-text);
+}
+.cleared-note button {
+  appearance: none;
+  border: 0;
+  background: var(--sys-pill);
+  color: var(--sys-text);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ---------- 말풍선 안 인용 박스 · ↩ 답장 ---------- */
+.quote-box {
+  border-left: 3px solid rgba(0, 0, 0, 0.25);
+  background: rgba(0, 0, 0, 0.06);
+  border-radius: 8px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(0, 0, 0, 0.6);
+  white-space: normal;
+}
+.q-who { font-weight: 700; font-size: 11px; margin-bottom: 2px; }
+.q-text { overflow-wrap: anywhere; }
+
+.msg-actions { display: flex; gap: 4px; }
+.msg-actions.me { justify-content: flex-end; padding-right: 2px; }
+.msg-actions.ai { padding-left: 2px; }
+.reply-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--reply-text);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.reply-btn:hover { background: var(--sys-pill); color: var(--sys-text); }
+
+/* ---------- 입력창 위 답장 인용 배너 ---------- */
+.reply-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(254, 229, 0, 0.18);
+  border-left: 3px solid #e0c800;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text);
+}
+.reply-text { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; }
+.reply-who { font-weight: 700; flex-shrink: 0; }
+.reply-quote {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.reply-cancel {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  flex-shrink: 0;
 }
 
 /* ---------- 하단 입력창(컴팩트) ---------- */
