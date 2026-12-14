@@ -909,6 +909,7 @@
     head.setAttribute('aria-expanded', String(Boolean(state.conclusionOpen)));
     head.appendChild(make('span', '', '📌'));
     head.appendChild(make('span', '', '결론 카드'));
+    head.appendChild(make('span', 'c-sep', '·'));
     head.appendChild(make('span', 'c-topic', cut(group.topic, 26)));
     head.appendChild(make('span', 'c-caret', '▸'));
     card.appendChild(head);
@@ -945,7 +946,7 @@
       }
       el.classList.remove('hidden');
       var text = make('div', 'reply-text');
-      text.appendChild(make('span', 'reply-who', '↩ ' + state.reply.who + '에게 답장'));
+      text.appendChild(make('span', 'reply-who', '↩ ' + state.reply.who + '에게 답장:'));
       text.appendChild(make('span', 'reply-quote', '"' + cut(state.reply.text, 40) + '"'));
       el.appendChild(text);
       var cancel = make('button', 'reply-cancel', '×');
