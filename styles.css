@@ -25,7 +25,7 @@
   --pill-bg: #f1f3f5;
   --pill-text: #495057;
   --time-text: rgba(0, 0, 0, 0.55);
-  --reply-text: rgba(0, 0, 0, 0.5);
+  --reply-text: rgba(0, 0, 0, 0.62);
   --banner-bg: rgba(255, 255, 255, 0.84);
   --danger: #c0392b;
   --radius: 14px;
@@ -56,7 +56,7 @@
     --pill-bg: #2c323b;
     --pill-text: #d1d5db;
     --time-text: rgba(255, 255, 255, 0.55);
-    --reply-text: rgba(255, 255, 255, 0.6);
+    --reply-text: rgba(255, 255, 255, 0.74);
     --banner-bg: rgba(255, 255, 255, 0.1);
   }
 }
@@ -519,9 +519,9 @@ code {
   background: transparent;
   color: var(--reply-text);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   cursor: pointer;
 }
