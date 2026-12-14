@@ -248,7 +248,11 @@
   }
 
   function replyActions(item, kind, rawText, who) {
-    state.replyIndex[item.id + ':' + kind] = { who: who, text: rawText };
+    state.replyIndex[item.id + ':' + kind] = {
+      who: who,
+      text: rawText,
+      label: kind === 'me' ? '내 메시지에 답장' : who + '에게 답장'
+    };
     var wrap = make('div', 'msg-actions ' + (kind === 'me' ? 'me' : 'ai'));
     var button = make('button', 'reply-btn', '↩ 답장');
     button.type = 'button';
@@ -585,7 +589,7 @@
     if (at) line.appendChild(make('span', 'time-lbl', fmtTime(at)));
     line.appendChild(fillBubble(make('div', 'bubble me'), text));
     row.appendChild(line);
-    row.appendChild(replyActions(item, 'me', splitQuote(text).body, '나'));
+    row.appendChild(replyActions(item, 'me', splitQuote(text).body, '내 메시지'));
     return row;
   }
 
@@ -952,7 +956,7 @@
       }
       el.classList.remove('hidden');
       var text = make('div', 'reply-text');
-      text.appendChild(make('span', 'reply-who', '↩ ' + state.reply.who + '에게 답장:'));
+      text.appendChild(make('span', 'reply-who', '↩ ' + state.reply.label + ':'));
       text.appendChild(make('span', 'reply-quote', '"' + cut(state.reply.text, 40) + '"'));
       el.appendChild(text);
       var cancel = make('button', 'reply-cancel', '×');
@@ -999,7 +1003,7 @@
       var key = replyBtn.getAttribute('data-id') + ':' + replyBtn.getAttribute('data-kind');
       var info = state.replyIndex[key];
       if (info) {
-        state.reply = { who: info.who, text: info.text };
+        state.reply = { who: info.who, text: info.text, label: info.label };
         renderReplyBanners();
         var input = state.tab === 'office' ? $('officeInput') : $('roomInput');
         if (input) input.focus();
