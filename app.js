@@ -13,22 +13,28 @@
     mode: 'aiOffice.mode',
     turns: 'aiOffice.turns',
     participants: 'aiOffice.participants',
+    geminiModel: 'aiOffice.geminiModel',
     directTarget: 'aiOffice.target',
     roomTarget: 'aiOffice.roomTarget',
     tidy: 'aiOffice.tidy'
   };
 
-  var MUSE = '메타 뮤즈';
+  var LEGACY_MUSE = '메타 뮤즈'; // 옛 기록(web·agent-room)만 이 이름으로 보여 준다
   var PICKLE = '피클AI';
+  var GEMINI = '제미나이';
   var CUE = 'Cue';
 
-  // 회의 참여자 조합 — 순서가 곧 턴 순서다.
+  // 회의 참여자 조합 — 순서가 곧 턴 순서다. 2026-12-14부터 기본은 피클+제미나이.
   var PARTICIPANT_SETS = {
-    'pickle,agent-room': ['pickle', 'agent-room'],
+    'pickle,gemini': ['pickle', 'gemini'],
     'pickle,cue': ['pickle', 'cue'],
-    'pickle,agent-room,cue': ['pickle', 'agent-room', 'cue']
+    'pickle,gemini,cue': ['pickle', 'gemini', 'cue']
   };
-  var DEFAULT_PARTICIPANTS = 'pickle,agent-room';
+  var DEFAULT_PARTICIPANTS = 'pickle,gemini';
+
+  // 제미나이 모델 — 값은 릴레이에 gemini_model 로 그대로 보낸다.
+  var GEMINI_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+  var DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash-lite';
 
   var OFFICE_POLL_MS = 25000; // 비서실 지시: 25초
   var ROOM_POLL_MS = 28000;   // 에이전트 채팅방: 28초
@@ -40,6 +46,7 @@
     mode: 'once',
     turns: 4,
     participants: DEFAULT_PARTICIPANTS,
+    geminiModel: DEFAULT_GEMINI_MODEL,
     tidy: false,
     officeTarget: 'pickle',
     roomTarget: 'pickle',
@@ -85,13 +92,15 @@
 
   function targetName(source) {
     if (source === 'pickle') return PICKLE;
+    if (source === 'gemini') return GEMINI;
     if (source === 'cue') return CUE;
-    return MUSE;
+    return LEGACY_MUSE; // 옛 기록(web·agent-room)
   }
 
-  // 말풍선 클래스 · 뱃지용 — 모르는 source 는 뮤즈로 본다(기존 동작).
+  // 말풍선 클래스 · 뱃지용 — 모르는 source 는 옛 뮤즈 색으로 본다.
   function authorOf(source) {
     if (source === 'pickle') return 'pickle';
+    if (source === 'gemini') return 'gemini';
     if (source === 'cue') return 'cue';
     return 'muse';
   }
@@ -341,6 +350,8 @@
     state.participants = PARTICIPANT_SETS[savedParticipants] ? savedParticipants : DEFAULT_PARTICIPANTS;
     state.officeTarget = validTarget(sessionStorage.getItem(KEYS.directTarget)) || 'pickle';
     state.roomTarget = validTarget(sessionStorage.getItem(KEYS.roomTarget)) || 'pickle';
+    var savedModel = sessionStorage.getItem(KEYS.geminiModel);
+    state.geminiModel = GEMINI_MODELS.indexOf(savedModel) >= 0 ? savedModel : DEFAULT_GEMINI_MODEL;
     state.tidy = sessionStorage.getItem(KEYS.tidy) === '1';
 
     applyTargets();
@@ -348,9 +359,9 @@
     switchTab(state.tab, true);
   }
 
-  // 1회 질문 대상 — 피클AI · 메타 뮤즈(web) · Cue
+  // 1회 질문 대상 — 피클AI · 제미나이 · Cue
   function validTarget(value) {
-    return value === 'pickle' || value === 'web' || value === 'cue' ? value : '';
+    return value === 'pickle' || value === 'gemini' || value === 'cue' ? value : '';
   }
 
   function applyTargets() {
@@ -466,13 +477,20 @@
     try {
       await api('/api/muse-chat/send', {
         method: 'POST',
-        body: JSON.stringify({ message: text, source: target, meeting_turns: 1 })
+        body: JSON.stringify({
+          message: text,
+          source: target,
+          meeting_turns: 1,
+          gemini_model: state.geminiModel
+        })
       });
       input.value = '';
       autoGrow(input);
       toast(target === 'pickle'
         ? '피클AI에게 보냈어요. 5분 안에 확인해요.'
-        : (target === 'cue' ? 'Cue에게 보냈어요. Cue가 붙어 있으면 바로 읽어요.' : '메타 뮤즈에게 보냈어요.'));
+        : (target === 'cue'
+          ? 'Cue에게 보냈어요. Cue가 붙어 있으면 바로 읽어요.'
+          : '♊ 제미나이에게 보냈어요. 몇 초 안에 답해요.'));
       await syncOffice();
     } catch (error) {
       if (error.status !== 401) toast(error.message);
@@ -655,8 +673,12 @@
     $('roomSend').disabled = true;
     try {
       if (meeting) {
-        var body = { message: text, meeting_turns: state.turns };
-        if (state.participants !== DEFAULT_PARTICIPANTS) body.participants = participants;
+        var body = {
+          message: text,
+          meeting_turns: state.turns,
+          participants: participants,
+          gemini_model: state.geminiModel
+        };
         try {
           await api('/api/muse-chat/meeting', { method: 'POST', body: JSON.stringify(body) });
         } catch (error) {
@@ -664,13 +686,24 @@
           if (error.status !== 404 && error.status !== 405) throw error;
           await api('/api/muse-chat/send', {
             method: 'POST',
-            body: JSON.stringify({ message: text, source: participants[0], meeting_turns: state.turns })
+            body: JSON.stringify({
+              message: text,
+              source: participants[0],
+              meeting_turns: state.turns,
+              participants: participants,
+              gemini_model: state.geminiModel
+            })
           });
         }
       } else {
         await api('/api/muse-chat/send', {
           method: 'POST',
-          body: JSON.stringify({ message: text, source: state.roomTarget, meeting_turns: 1 })
+          body: JSON.stringify({
+            message: text,
+            source: state.roomTarget,
+            meeting_turns: 1,
+            gemini_model: state.geminiModel
+          })
         });
       }
       input.value = '';
@@ -709,8 +742,11 @@
     $('roomTargetRow').classList.toggle('hidden', meeting);
     $('participantsRow').classList.toggle('hidden', !meeting);
 
-    Array.prototype.forEach.call(document.querySelectorAll('.pill'), function (pill) {
+    Array.prototype.forEach.call(document.querySelectorAll('.pill[data-turns]'), function (pill) {
       pill.classList.toggle('active', parseInt(pill.getAttribute('data-turns'), 10) === state.turns);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.pill.model'), function (pill) {
+      pill.classList.toggle('active', pill.getAttribute('data-model') === state.geminiModel);
     });
     if ($('participants')) $('participants').value = state.participants;
 
@@ -727,6 +763,7 @@
       sessionStorage.setItem(KEYS.mode, state.mode);
       sessionStorage.setItem(KEYS.turns, String(state.turns));
       sessionStorage.setItem(KEYS.participants, state.participants);
+      sessionStorage.setItem(KEYS.geminiModel, state.geminiModel);
     } catch (error) { /* 무시 */ }
   }
 
@@ -773,10 +810,20 @@
       state.participants = PARTICIPANT_SETS[value] ? value : DEFAULT_PARTICIPANTS;
       applyMode();
     });
-    Array.prototype.forEach.call(document.querySelectorAll('.pill'), function (pill) {
+    Array.prototype.forEach.call(document.querySelectorAll('.pill[data-turns]'), function (pill) {
       pill.addEventListener('click', function () {
         state.turns = parseInt(pill.getAttribute('data-turns'), 10) || 4;
         applyMode();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.pill.model'), function (pill) {
+      pill.addEventListener('click', function () {
+        var model = pill.getAttribute('data-model');
+        state.geminiModel = GEMINI_MODELS.indexOf(model) >= 0 ? model : DEFAULT_GEMINI_MODEL;
+        applyMode();
+        toast(state.geminiModel === 'gemini-2.5-flash'
+          ? '제미나이 Flash 로 보내요 (무료 하루 20회).'
+          : '제미나이 Flash-Lite 로 보내요 (무료 하루 500회).');
       });
     });
 
